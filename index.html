@@ -123,7 +123,7 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid v
 
 <section class="card" id="login">
   <h2>Đăng nhập để dùng công cụ</h2>
-  <p style="margin:0 0 6px;color:var(--mute);font-size:13px">Dùng tài khoản nội bộ đã được cấp quyền (giống web báo giá cũ).</p>
+  <p style="margin:0 0 6px;color:var(--mute);font-size:13px">Dùng tài khoản nội bộ đã được quản trị cấp quyền.</p>
   <label class="f" for="lg_email">Email</label><input id="lg_email" type="email" autocomplete="username">
   <label class="f" for="lg_pass">Mật khẩu</label><input id="lg_pass" type="password" autocomplete="current-password">
   <button class="btn" id="lg_btn" type="button" style="width:100%;margin-top:12px">Đăng nhập</button>
@@ -994,14 +994,14 @@ $('rs').addEventListener('click', () => { const keep = S.seller; S = defaults();
 
 renderForm(); renderPaper();
 
-/* ================= ĐĂNG NHẬP & LỊCH SỬ (Firebase – dùng chung dự án với web báo giá cũ) ================= */
+/* ================= ĐĂNG NHẬP & LỊCH SỬ (Firebase – dự án Firebase riêng baogia-moi) ================= */
 const FIREBASE_CONFIG = {
-  apiKey: "AIzaSyACZFzSfoK-aDwKp9nppXXSxdu2UWXQUMg",
-  authDomain: "baogia-hopdong.firebaseapp.com",
-  projectId: "baogia-hopdong",
-  storageBucket: "baogia-hopdong.firebasestorage.app",
-  messagingSenderId: "556640937415",
-  appId: "1:556640937415:web:c6e75237b416cb48b3a5e2"
+  apiKey: "AIzaSyBKnIIYoXpiIQXwisBI3oMUK2W-CL8dS1A",
+  authDomain: "baogia-moi.firebaseapp.com",
+  projectId: "baogia-moi",
+  storageBucket: "baogia-moi.firebasestorage.app",
+  messagingSenderId: "785359538021",
+  appId: "1:785359538021:web:aec8d1d93b60b7da51838c"
 };
 const HIST_COL = 'quotes_v2'; // tách riêng khỏi "quotes" của web cũ để hai web không đọc nhầm dữ liệu của nhau
 const ROLE_LABEL = {admin:'Quản trị', nhanvien:'Nhân viên'};
