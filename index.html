@@ -86,6 +86,7 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid v
 .scroll{overflow-x:auto}
 @media(max-width:600px){.paper{padding:18px 12px;font-size:13px}.paper .grid{font-size:12px}.row2{grid-template-columns:minmax(0,1fr)}}
 </style>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -175,9 +176,32 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid v
       <textarea id="note" data-k="note" placeholder="Mỗi dòng là một ưu đãi"></textarea>
     </section>
 
+    <section class="card">
+      <h2><b>4</b>Thông tin hợp đồng</h2>
+      <div class="row2">
+        <div><label class="f" for="ctNo">Số hợp đồng</label><input id="ctNo" data-k="ctNo" placeholder="Để trống nếu chưa có"></div>
+        <div><label class="f" for="ctDate">Ngày ký</label><input id="ctDate" data-k="ctDate" type="date"></div>
+      </div>
+      <div class="row2">
+        <div><label class="f" for="ctRep">Người đại diện khách hàng</label><input id="ctRep" data-k="ctRep" placeholder="VD: Nguyễn Văn A"></div>
+        <div><label class="f" for="ctTitle">Chức vụ</label><input id="ctTitle" data-k="ctTitle" placeholder="Giám đốc"></div>
+      </div>
+      <div class="row2">
+        <div><label class="f" for="ctPhone">Điện thoại</label><input id="ctPhone" data-k="ctPhone" inputmode="tel"></div>
+        <div><label class="f" for="ctEmail">Email</label><input id="ctEmail" data-k="ctEmail" type="email"></div>
+      </div>
+      <div class="row2">
+        <div><label class="f" for="ctFrom">Thời hạn sử dụng từ</label><input id="ctFrom" data-k="ctFrom" type="date"></div>
+        <div><label class="f" for="ctTo">đến</label><input id="ctTo" data-k="ctTo" type="date"></div>
+      </div>
+      <label class="f" for="ctPlace">Nơi ký</label><input id="ctPlace" data-k="ctPlace">
+      <p class="gifts" style="padding:0;margin:8px 0 0">Thời hạn để trống: tự tính từ ngày ký theo số năm phần mềm kế toán. Thông tin xuất hóa đơn và bàn giao lấy theo Bên A.</p>
+    </section>
+
     <div class="actions">
       <div class="total"><span>Tổng thanh toán</span><strong id="tot">0</strong></div>
       <button class="btn" id="mk">In / Lưu PDF</button>
+      <button class="btn" id="hd" style="background:#0b2e8a">Tạo hợp đồng (Word)</button>
       <button class="btn ghost" id="sv">Lưu báo giá vào lịch sử</button>
       <div class="row2">
         <button class="btn ghost" id="cp">Sao chép bảng</button>
@@ -365,7 +389,7 @@ const inAppsScript = typeof google !== 'undefined' && google.script && google.sc
 
 function defaults(){
   const d = new Date(); d.setDate(d.getDate()+3);
-  const s = {company:'', mst:'', addr:'', deadline:d.toISOString().slice(0,10), seller:'', place:'TP Hồ Chí Minh',
+  const s = {company:'', mst:'', addr:'', deadline:d.toISOString().slice(0,10), seller:'', place:'TP Hồ Chí Minh', ctNo:'', ctDate:'', ctRep:'', ctTitle:'Giám đốc', ctPhone:'', ctEmail:'', ctFrom:'', ctTo:'', ctPlace:'Hà Nội',
     extraPct:'', extraAmt:'', note:'', giftMonths:'', acc:{on:true, plan:'std', terms:[5], addUsers:0, code:false}, promos:{pin:true,pout:true}, prods:{}};
   PRODUCTS.forEach(p => s.prods[p.id] = {on:false, i:0, q:1});
   return s;
@@ -972,6 +996,82 @@ async function lookupMstUI(){
     }
   } catch (e) { done({ok:false, msg:'Không tra được MST – vui lòng nhập tay.'}); }
 }
+
+/* ---------- HỢP ĐỒNG CUNG CẤP PHẦN MỀM (mẫu 2026) – tạo file Word ngay trên trình duyệt ---------- */
+const CONTRACT_TEMPLATE = 'Mau_HopDong_AMIS_2026_template.docx';
+const fmtC = n => Math.round(n || 0).toLocaleString('en-US');
+const ROMAN = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII','XIII','XIV','XV'];
+const DOTS = '……………………';
+const isoToday = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
+const ddmmyyyy = x => String(x.getDate()).padStart(2,'0') + '/' + String(x.getMonth()+1).padStart(2,'0') + '/' + x.getFullYear();
+function contractModel(){
+  const m = model();
+  const [y, mo, d] = (S.ctDate || isoToday()).split('-');
+  const accYears = S.acc.on && (S.acc.terms||[]).length ? +S.acc.terms[0] : 1;
+  const from = new Date(+y, +mo - 1, +d), to = new Date(+y + accYears, +mo - 1, +d - 1);
+  let G = 0, D = 0, N = 0;
+  const groups = m.groups.map((g, gi) => {
+    let gg = 0, gd = 0, gn = 0;
+    const rows = g.rows.filter(r => !r.feat).map(r => {
+      const yearly = r.unit === 'Năm';
+      const gross = yearly ? r.price : r.price * (+r.qty || 1), net = r.net, disc = Math.max(0, gross - net);
+      const notes = (r.sub || []).map(s => s.replace(/^\+\s*/, '')).concat(String(r.disc || '').split('\n')).filter(s => /^Tặng/.test(s));
+      gg += gross; gd += disc; gn += net;
+      return {R_TEN: r.name + (notes.length ? ' (' + notes.join('; ') + ')' : ''), R_DVT: r.unit, R_SL: String(r.qty), R_DG: fmtC(yearly ? r.price / (+r.qty || 1) : r.price), R_TT: fmtC(gross), R_UD: disc ? fmtC(disc) : '-', R_SAU: fmtC(net)};
+    });
+    G += gg; D += gd; N += gn;
+    return {G_TEN: (ROMAN[gi] || gi + 1) + '/ ' + g.title, G_TT: fmtC(gg), G_UD: gd ? fmtC(gd) : '-', G_SAU: fmtC(gn), rows};
+  });
+  const extra = m.allTotals[0] ? m.allTotals[0].extra : 0, total = Math.max(0, N - extra);
+  const v = s => String(s || '').trim() || DOTS;
+  const rep = String(S.ctRep || '').trim(), title = String(S.ctTitle || '').trim();
+  return {company: m.company, multi: m.multi, groups, extra,
+    fields: {SO_HD: v(S.ctNo), NGAY: d, THANG: mo, NAM: y, NOI_KY: v(S.ctPlace), TEN_KH: v(m.company), DIA_CHI: v(m.addr), DAI_DIEN: v(rep), CHUC_VU: v(title), MST: v(m.mst),
+      DIEN_THOAI: v(S.ctPhone), EMAIL: v(S.ctEmail), TONG_TT: fmtC(G), TONG_UD: D ? fmtC(D) : '-', TONG_SAU: fmtC(N), UDK: fmtC(extra), UDK_AM: '-' + fmtC(extra),
+      TT_TT: fmtC(G), TT_UD: fmtC(D + extra), TT_SAU: fmtC(total), BANG_CHU: docSo(total),
+      TU_NGAY: S.ctFrom ? vnDate(S.ctFrom) : ddmmyyyy(from), DEN_NGAY: S.ctTo ? vnDate(S.ctTo) : ddmmyyyy(to),
+      CHUC_VU_HOA: v(title).toUpperCase(), DAI_DIEN_HOA: v(rep).toUpperCase()}};
+}
+/* Điền dữ liệu vào word/document.xml: nhân bản dòng nhóm / dòng hàng mẫu, thay các ô {{...}} (giống bản Apps Script) */
+function fillContractXml(xml, c){
+  const escX = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const fill = (t, vals) => Object.keys(vals).reduce((t, k) => t.split('{{' + k + '}}').join(escX(vals[k])), t);
+  const rowRange = marker => {
+    const i = xml.indexOf(marker); if (i < 0) return null;
+    const s = Math.max(xml.lastIndexOf('<w:tr ', i), xml.lastIndexOf('<w:tr>', i));
+    const e = xml.indexOf('</w:tr>', i) + '</w:tr>'.length;
+    return [s, e];
+  };
+  const g = rowRange('{{G_TEN}}'), r = rowRange('{{R_TEN}}');
+  if (!g || !r) throw new Error('File mẫu hợp đồng thiếu dòng {{G_TEN}} / {{R_TEN}} trong bảng giá.');
+  const groupTpl = xml.slice(g[0], g[1]), itemTpl = xml.slice(r[0], r[1]);
+  const rows = c.groups.map(gr => fill(groupTpl, {G_TEN: gr.G_TEN, G_TT: gr.G_TT, G_UD: gr.G_UD, G_SAU: gr.G_SAU}) + gr.rows.map(it => fill(itemTpl, it)).join('')).join('');
+  xml = xml.slice(0, Math.min(g[0], r[0])) + rows + xml.slice(Math.max(g[1], r[1]));
+  if (!c.extra) { const u = rowRange('{{UDK}}'); if (u) xml = xml.slice(0, u[0]) + xml.slice(u[1]); }
+  return fill(xml, c.fields);
+}
+$('hd').addEventListener('click', async () => {
+  const m = model(), c = contractModel();
+  const v = validate(m) || (c.multi ? 'Hợp đồng chỉ lập cho 1 phương án: chọn đúng 1 thời hạn phần mềm kế toán và 1 option cho mỗi gói' : '')
+    || (!String(S.ctRep || '').trim() ? 'Chưa nhập người đại diện khách hàng (mục 4)' : '') || (!String(S.ctTitle || '').trim() ? 'Chưa nhập chức vụ người đại diện (mục 4)' : '');
+  if (v) return msg(v, true);
+  if (typeof JSZip === 'undefined') return msg('Không tải được thư viện tạo file Word – kiểm tra mạng rồi thử lại.', true);
+  $('hd').disabled = true; msg('Đang tạo hợp đồng…');
+  try {
+    const res = await fetch(CONTRACT_TEMPLATE, {cache: 'no-cache'});
+    if (!res.ok) throw new Error('Chưa có file mẫu "' + CONTRACT_TEMPLATE + '" trên web.');
+    const zip = await JSZip.loadAsync(await res.arrayBuffer());
+    const xml = await zip.file('word/document.xml').async('string');
+    zip.file('word/document.xml', fillContractXml(xml, c));
+    const blob = await zip.generateAsync({type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', compression: 'DEFLATE'});
+    const d = new Date(), stamp = ddmmyyyy(d).replace(/\//g, '-') + ' ' + String(d.getHours()).padStart(2,'0') + 'h' + String(d.getMinutes()).padStart(2,'0');
+    const name = ('Hop dong AMIS - ' + (c.company || '') + ' - ' + stamp).replace(/[\\/:*?"<>|]/g, '') + '.docx';
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    msg('Đã tạo hợp đồng: <b>' + esc(name) + '</b><br>Mở file bằng Word để kiểm tra, muốn PDF thì chọn File → Save As → PDF.');
+  } catch (e) { msg('Lỗi: ' + esc(e.message || e), true); }
+  finally { $('hd').disabled = false; }
+});
 $('mst').addEventListener('input', lookupMstUI);
 $('mst').addEventListener('change', lookupMstUI);
 $('mk').addEventListener('click', () => {
