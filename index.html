@@ -87,6 +87,7 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid v
 @media(max-width:600px){.paper{padding:18px 12px;font-size:13px}.paper .grid{font-size:12px}.row2{grid-template-columns:minmax(0,1fr)}}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/docx-preview@0.3.5/dist/docx-preview.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -113,7 +114,13 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid v
   .scroll{overflow:visible}
   .paper .grid tr{break-inside:avoid}
   @page{size:A4;margin:12mm}
+  body.print-ct > *:not(#ctPrint){display:none!important}
+  body.print-ct #ctPrint{display:block!important}
+  body.print-ct #ctPrint section.docx{box-shadow:none!important;margin:0!important;break-after:page}
+  body.print-ct #ctPrint section.docx:last-child{break-after:auto}
 }
+#ctPrint{display:none}
+body.print-ct{background:#fff}
 </style>
 </head>
 <body>
@@ -201,7 +208,7 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid v
     <div class="actions">
       <div class="total"><span>Tổng thanh toán</span><strong id="tot">0</strong></div>
       <button class="btn" id="mk">In / Lưu PDF</button>
-      <button class="btn" id="hd" style="background:#0b2e8a">Tạo hợp đồng (Word)</button>
+      <div class="row2"><button class="btn" id="hdp" style="background:#0b2e8a">Hợp đồng PDF</button><button class="btn" id="hd" style="background:#0b2e8a">Hợp đồng Word</button></div>
       <button class="btn ghost" id="sv">Lưu báo giá vào lịch sử</button>
       <div class="row2">
         <button class="btn ghost" id="cp">Sao chép bảng</button>
@@ -1050,27 +1057,49 @@ function fillContractXml(xml, c){
   if (!c.extra) { const u = rowRange('{{UDK}}'); if (u) xml = xml.slice(0, u[0]) + xml.slice(u[1]); }
   return fill(xml, c.fields);
 }
-$('hd').addEventListener('click', async () => {
+async function buildContract(){
   const m = model(), c = contractModel();
   const v = validate(m) || (c.multi ? 'Hợp đồng chỉ lập cho 1 phương án: chọn đúng 1 thời hạn phần mềm kế toán và 1 option cho mỗi gói' : '')
     || (!String(S.ctRep || '').trim() ? 'Chưa nhập người đại diện khách hàng (mục 4)' : '') || (!String(S.ctTitle || '').trim() ? 'Chưa nhập chức vụ người đại diện (mục 4)' : '');
-  if (v) return msg(v, true);
-  if (typeof JSZip === 'undefined') return msg('Không tải được thư viện tạo file Word – kiểm tra mạng rồi thử lại.', true);
-  $('hd').disabled = true; msg('Đang tạo hợp đồng…');
+  if (v) throw new Error(v);
+  if (typeof JSZip === 'undefined') throw new Error('Không tải được thư viện tạo file Word – kiểm tra mạng rồi thử lại.');
+  const res = await fetch(CONTRACT_TEMPLATE, {cache: 'no-cache'});
+  if (!res.ok) throw new Error('Chưa có file mẫu "' + CONTRACT_TEMPLATE + '" trên web.');
+  const zip = await JSZip.loadAsync(await res.arrayBuffer());
+  const xml = await zip.file('word/document.xml').async('string');
+  zip.file('word/document.xml', fillContractXml(xml, c));
+  const blob = await zip.generateAsync({type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', compression: 'DEFLATE'});
+  const d = new Date(), stamp = ddmmyyyy(d).replace(/\//g, '-') + ' ' + String(d.getHours()).padStart(2,'0') + 'h' + String(d.getMinutes()).padStart(2,'0');
+  const name = ('Hop dong AMIS - ' + (c.company || '') + ' - ' + stamp).replace(/[\\/:*?"<>|]/g, '');
+  return {blob, name};
+}
+const ctBtns = on => { $('hd').disabled = $('hdp').disabled = !on; };
+$('hd').addEventListener('click', async () => {
+  ctBtns(false); msg('Đang tạo hợp đồng…');
   try {
-    const res = await fetch(CONTRACT_TEMPLATE, {cache: 'no-cache'});
-    if (!res.ok) throw new Error('Chưa có file mẫu "' + CONTRACT_TEMPLATE + '" trên web.');
-    const zip = await JSZip.loadAsync(await res.arrayBuffer());
-    const xml = await zip.file('word/document.xml').async('string');
-    zip.file('word/document.xml', fillContractXml(xml, c));
-    const blob = await zip.generateAsync({type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', compression: 'DEFLATE'});
-    const d = new Date(), stamp = ddmmyyyy(d).replace(/\//g, '-') + ' ' + String(d.getHours()).padStart(2,'0') + 'h' + String(d.getMinutes()).padStart(2,'0');
-    const name = ('Hop dong AMIS - ' + (c.company || '') + ' - ' + stamp).replace(/[\\/:*?"<>|]/g, '') + '.docx';
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    const {blob, name} = await buildContract();
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name + '.docx';
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    msg('Đã tạo hợp đồng: <b>' + esc(name) + '</b><br>Mở file bằng Word để kiểm tra, muốn PDF thì chọn File → Save As → PDF.');
-  } catch (e) { msg('Lỗi: ' + esc(e.message || e), true); }
-  finally { $('hd').disabled = false; }
+    msg('Đã tạo hợp đồng Word: <b>' + esc(name) + '.docx</b>');
+  } catch (e) { msg(esc(e.message || e), true); }
+  finally { ctBtns(true); }
+});
+$('hdp').addEventListener('click', async () => {
+  ctBtns(false); msg('Đang tạo hợp đồng PDF…');
+  try {
+    const {blob, name} = await buildContract();
+    if (!window.docx || !docx.renderAsync) throw new Error('Không tải được thư viện xem hợp đồng – kiểm tra mạng rồi thử lại.');
+    let box = $('ctPrint'); if (!box) { box = document.createElement('div'); box.id = 'ctPrint'; document.body.appendChild(box); }
+    box.innerHTML = '';
+    await docx.renderAsync(blob, box, null, {inWrapper: false, ignoreLastRenderedPageBreak: true, breakPages: true, experimental: true});
+    const old = document.title; document.title = name;
+    document.body.classList.add('print-ct');
+    const done = () => { document.body.classList.remove('print-ct'); document.title = old; box.innerHTML = ''; window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    msg('Trong hộp thoại in, chọn máy in <b>"Lưu dưới dạng PDF"</b> (Save as PDF) rồi bấm Lưu.');
+    setTimeout(() => window.print(), 300);
+  } catch (e) { msg(esc(e.message || e), true); }
+  finally { ctBtns(true); }
 });
 $('mst').addEventListener('input', lookupMstUI);
 $('mst').addEventListener('change', lookupMstUI);
