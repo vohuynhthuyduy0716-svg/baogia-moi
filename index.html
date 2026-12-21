@@ -207,7 +207,7 @@ body.print-ct{background:#fff}
 
     <div class="actions">
       <div class="total"><span>Tổng thanh toán</span><strong id="tot">0</strong></div>
-      <button class="btn" id="mk">In / Lưu PDF</button>
+      <button class="btn" id="mk">Tạo báo giá (In / PDF)</button>
       <div class="row2"><button class="btn" id="hdp" style="background:#0b2e8a">Hợp đồng PDF</button><button class="btn" id="hd" style="background:#0b2e8a">Hợp đồng Word</button></div>
       <button class="btn ghost" id="sv">Lưu báo giá vào lịch sử</button>
       <div class="row2">
@@ -1103,9 +1103,10 @@ $('hdp').addEventListener('click', async () => {
 });
 $('mst').addEventListener('input', lookupMstUI);
 $('mst').addEventListener('change', lookupMstUI);
-$('mk').addEventListener('click', () => {
+$('mk').addEventListener('click', async () => {
   const v = validate(model());
   if (v) return msg(v, true);
+  await saveHist(true);
   const old = document.title, m = model();
   document.title = ('Bao gia ' + (m.company || '') + ' ' + (m.mst || '')).trim();
   window.print();
@@ -1161,22 +1162,26 @@ $('lg_btn').addEventListener('click', doLogin);
 $('lg_pass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 $('logoutBtn').addEventListener('click', () => firebase.auth().signOut());
 
-async function saveHist(){
+let lastSaved = '';
+async function saveHist(auto){
   const m = model(), v = validate(m);
   if (v) return msg(v, true);
   if (!db || !ME) return msg('Chưa đăng nhập, chưa lưu được.', true);
+  const st = JSON.stringify(S);
+  if (auto && st === lastSaved) return msg('Báo giá này đã có trong lịch sử.');
   $('sv').disabled = true;
   const u = firebase.auth().currentUser;
   const data = {company:m.company, mst:m.mst, seller:m.seller, totals:m.allTotals.map(o => ({y:o.y, total:o.total})),
     state:JSON.stringify(S), owner:ME, ownerEmail:(u && u.email) || '', savedAt:new Date().toISOString()};
   try {
     await db.collection(HIST_COL).doc(Date.now().toString(36) + Math.random().toString(36).slice(2,7)).set(data);
+    lastSaved = st;
     msg('Đã lưu báo giá vào lịch sử.');
     if (m.seller) db.collection('users').doc(ME).set({nvTen:m.seller}, {merge:true}).catch(() => {});
   } catch (e) { msg('Lưu thất bại: ' + esc(e && e.message || e) + (e && e.code === 'permission-denied' ? ' – cần thêm quyền cho bảng ' + HIST_COL + ' trong Firestore Rules.' : ''), true); }
   $('sv').disabled = false;
 }
-$('sv').addEventListener('click', saveHist);
+$('sv').addEventListener('click', () => saveHist(false));
 
 async function loadHist(){
   const tb = $('histBody');
