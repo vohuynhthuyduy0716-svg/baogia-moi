@@ -105,6 +105,7 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid v
 #hist td.n{text-align:right;white-space:nowrap}
 #hist .btn{min-height:34px;padding:0 10px}
 .hidden{display:none!important}
+#app[data-mode=ct] .q-only,#app:not([data-mode=ct]) .ct-only{display:none!important}
 @media print{
   body{background:#fff}
   header.top,.tabs,#login,#hist,.wrap>div:first-child{display:none!important}
@@ -138,7 +139,7 @@ body.print-ct{background:#fff}
   <div class="msg" id="lg_msg" aria-live="polite" style="margin-top:8px">Đang kết nối…</div>
 </section>
 
-<nav class="tabs hidden" id="tabs"><button type="button" data-tab="form" class="sel">Báo giá</button><button type="button" data-tab="hist">Lịch sử</button></nav>
+<nav class="tabs hidden" id="tabs"><button type="button" data-tab="form" class="sel">Báo giá</button><button type="button" data-tab="ct">Hợp đồng</button><button type="button" data-tab="hist">Lịch sử</button></nav>
 
 <section id="hist" class="hidden"><div class="card">
   <h2>Lịch sử báo giá</h2>
@@ -147,7 +148,7 @@ body.print-ct{background:#fff}
 
 <div class="wrap hidden" id="app">
   <div>
-    <section class="card">
+    <section class="card q-only">
       <h2><b>1</b>Thông tin khách hàng</h2>
       <label class="f" for="company">Tên công ty</label>
       <input id="company" data-k="company" placeholder="VD: CÔNG TY TNHH TMDV LỘC TUẤN KIỆT">
@@ -165,12 +166,12 @@ body.print-ct{background:#fff}
       </div>
     </section>
 
-    <section class="card">
+    <section class="card q-only">
       <h2><b>2</b>Gói phần mềm / dịch vụ</h2>
       <div id="prods"></div>
     </section>
 
-    <section class="card">
+    <section class="card q-only">
       <h2><b>3</b>Chương trình ưu đãi</h2>
       <label class="f" for="giftMonths">Tặng thêm tháng sử dụng phần mềm kế toán (mặc định chung – có thể nhập riêng từng gói năm ở mục Phần mềm kế toán)</label>
       <input id="giftMonths" data-k="giftMonths" type="number" min="0" max="36" step="1" inputmode="numeric" placeholder="0">
@@ -183,8 +184,13 @@ body.print-ct{background:#fff}
       <textarea id="note" data-k="note" placeholder="Mỗi dòng là một ưu đãi"></textarea>
     </section>
 
-    <section class="card">
-      <h2><b>4</b>Thông tin hợp đồng</h2>
+    <section class="card ct-only">
+      <h2>Khách hàng &amp; gói đã chọn</h2>
+      <div id="ctSum" style="font-size:14px"></div>
+      <p class="gifts" style="padding:0;margin:8px 0 0">Thông tin này lấy từ tab <b>Báo giá</b>. Muốn đổi công ty, MST hoặc gói thì sửa bên tab Báo giá.</p>
+    </section>
+    <section class="card ct-only">
+      <h2><b>1</b>Thông tin hợp đồng</h2>
       <div class="row2">
         <div><label class="f" for="ctNo">Số hợp đồng</label><input id="ctNo" data-k="ctNo" placeholder="Để trống nếu chưa có"></div>
         <div><label class="f" for="ctDate">Ngày ký</label><input id="ctDate" data-k="ctDate" type="date"></div>
@@ -207,10 +213,10 @@ body.print-ct{background:#fff}
 
     <div class="actions">
       <div class="total"><span>Tổng thanh toán</span><strong id="tot">0</strong></div>
-      <button class="btn" id="mk">Tạo báo giá (In / PDF)</button>
-      <div class="row2"><button class="btn" id="hdp" style="background:#0b2e8a">Hợp đồng PDF</button><button class="btn" id="hd" style="background:#0b2e8a">Hợp đồng Word</button></div>
-      <button class="btn ghost" id="sv">Lưu báo giá vào lịch sử</button>
-      <div class="row2">
+      <button class="btn q-only" id="mk">Tạo báo giá (In / PDF)</button>
+      <div class="row2 ct-only"><button class="btn" id="hdp" style="background:#0b2e8a">Hợp đồng PDF</button><button class="btn" id="hd" style="background:#0b2e8a">Hợp đồng Word</button></div>
+      <button class="btn ghost q-only" id="sv">Lưu báo giá vào lịch sử</button>
+      <div class="row2 q-only">
         <button class="btn ghost" id="cp">Sao chép bảng</button>
         <button class="btn ghost" id="rs">Làm mới form</button>
       </div>
@@ -928,7 +934,10 @@ function accLine(P, t, c, pct){
   const f = t.y > 1 ? `${fmt(P.price)} + ${fmt(P.price)} × ${t.y-1} × ${100-ACC_YEAR_DISC}%` : fmt(P.price);
   return `Giá web ${t.y} năm = ${f} = <b>${fmt(c.base)}</b>` + (pct ? `<br>Giảm thêm ${pct}%: ${fmt(c.base)} × ${100-pct}% = <b>${fmt(c.net)}</b>` : '');
 }
-const refresh = () => { save(); renderPaper(); };
+const ctSummary = () => { const m = model(), el = $('ctSum'); if (!el) return;
+  const pk = m.groups.map(g => esc(g.title)).join(', ');
+  el.innerHTML = `<div><b>${esc(m.company || '…')}</b></div><div>MST: ${esc(m.mst || '…')}</div><div>Địa chỉ: ${esc(m.addr || '…')}</div><div>Gói: ${pk || '<i>chưa chọn gói</i>'}</div>`; };
+const refresh = () => { save(); renderPaper(); ctSummary(); };
 
 /* ---------- sự kiện ---------- */
 const tgt = t => { const st = S.prods[t.dataset.p]; if (t.dataset.o === undefined) return st; st.per = st.per || {}; return st.per[t.dataset.o] = st.per[t.dataset.o] || {}; };
@@ -1060,7 +1069,7 @@ function fillContractXml(xml, c){
 async function buildContract(){
   const m = model(), c = contractModel();
   const v = validate(m) || (c.multi ? 'Hợp đồng chỉ lập cho 1 phương án: chọn đúng 1 thời hạn phần mềm kế toán và 1 option cho mỗi gói' : '')
-    || (!String(S.ctRep || '').trim() ? 'Chưa nhập người đại diện khách hàng (mục 4)' : '') || (!String(S.ctTitle || '').trim() ? 'Chưa nhập chức vụ người đại diện (mục 4)' : '');
+    || (!String(S.ctRep || '').trim() ? 'Chưa nhập người đại diện khách hàng (tab Hợp đồng)' : '') || (!String(S.ctTitle || '').trim() ? 'Chưa nhập chức vụ người đại diện (tab Hợp đồng)' : '');
   if (v) throw new Error(v);
   if (typeof JSZip === 'undefined') throw new Error('Không tải được thư viện tạo file Word – kiểm tra mạng rồi thử lại.');
   const res = await fetch(CONTRACT_TEMPLATE, {cache: 'no-cache'});
@@ -1145,7 +1154,8 @@ function showApp(on){
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('sel', b.dataset.tab === 'form'));
 }
 function showTab(t){
-  $('app').classList.toggle('hidden', t !== 'form'); $('hist').classList.toggle('hidden', t !== 'hist');
+  $('app').classList.toggle('hidden', t === 'hist'); $('hist').classList.toggle('hidden', t !== 'hist');
+  $('app').dataset.mode = t === 'ct' ? 'ct' : 'q'; $('msg').innerHTML = ''; if (t === 'ct') ctSummary();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('sel', b.dataset.tab === t));
   if (t === 'hist') loadHist();
 }
