@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Soạn báo giá MISA AMIS</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 /* VOICE: công cụ làm việc gọn, rõ, đáng tin – như phần mềm kế toán
    IDEA: bàn soạn thảo: bên trái là phiếu chọn, bên phải là tờ đơn đặt hàng A4 đang in ra
@@ -108,7 +108,9 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid v
 #app[data-mode=ct] .q-only,#app:not([data-mode=ct]) .ct-only{display:none!important}
 @media print{
   body{background:#fff}
-  header.top,.tabs,#login,#hist,.wrap>div:first-child{display:none!important}
+  aside.side,.tabs,#login,#hist,.wrap>div:first-child{display:none!important}
+  .main{margin:0!important;padding:0!important}
+  .paper{border-radius:0!important}
   .wrap{display:block;padding:0;max-width:none}
   .paperwrap{position:static;max-height:none;overflow:visible}
   .paper{box-shadow:none;padding:0}
@@ -123,23 +125,86 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid v
 #ctPrint{display:none}
 body.print-ct{background:#fff}
 </style>
+<style>
+/* ===== Giao diện theo web cũ: thanh bên tối, nền xám nhạt, thẻ trắng, xanh #0a7bc2, chữ Inter ===== */
+:root,:root[data-theme]{color-scheme:light;--bg:#f4f5f8;--panel:#fff;--ink:#10141b;--mute:#6b7280;--line:#e5e7eb;--field:#d5dce8;--blue:#0a7bc2;--blue2:#075985;--blue-soft:#eff6ff;--num:#dbeafe;--navy:#1d2330;--shadow:0 1px 2px rgba(16,24,40,.05)}
+body{font:14px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+aside.side{position:fixed;inset:0 auto 0 0;width:232px;background:var(--navy);color:#fff;display:flex;flex-direction:column;gap:10px;padding:16px 12px;z-index:20;overflow-y:auto}
+.side .brand{padding:0 4px 8px}
+.logo{width:34px;height:34px;border-radius:10px;background:var(--blue);color:#fff;display:grid;place-items:center;font-weight:800;font-size:15px}
+.side h1{font-size:16px;font-weight:700;margin:16px 0 0;line-height:1.3}
+.side .brand p{margin:2px 0 0;font-size:12px;color:#9aa3b2}
+.side .tabs{display:flex;flex-direction:column;gap:4px;padding:0;margin:4px 0 0;max-width:none}
+.side .tabs.hidden{display:none!important}
+.side .tabs button{min-height:42px;border:0;background:transparent;color:#d6dbe4;text-align:left;border-radius:10px;font:inherit;font-size:14px;font-weight:600;padding:0 12px;cursor:pointer}
+.side .tabs button:hover{background:rgba(255,255,255,.07);color:#fff}
+.side .tabs button.sel{background:var(--blue);color:#fff}
+.side .pill{align-self:flex-start;font-size:12px;padding:3px 10px;border-radius:999px;background:rgba(255,255,255,.12);color:#e5e7eb;margin-top:6px;max-width:100%;overflow-wrap:anywhere}
+.side .spacer{flex:1}
+.side .btn.out{min-height:34px;background:transparent;border:1px solid #4b5468;color:#fff;font-size:13px;font-weight:600;border-radius:8px}
+.side .btn.out:hover{background:rgba(255,255,255,.07)}
+.main{margin-left:232px;min-height:100vh}
+.wrap{max-width:1500px;padding:20px 24px;gap:18px;grid-template-columns:minmax(0,440px) minmax(0,1fr)}
+#hist{padding:20px 24px}
+.card{border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:18px;margin-bottom:16px}
+.card h2{font-size:14px;font-weight:700}
+.card h2 b{background:var(--num);color:var(--blue2)}
+label.f{font-size:12px;font-weight:600;color:var(--mute);margin:10px 0 4px}
+input,select,textarea{font-size:14px;border:1px solid var(--field);border-radius:9px;padding:9px 11px;min-height:40px;transition:border .15s,box-shadow .15s}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px rgba(10,123,194,.16)}
+button:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.prod{border-radius:12px;padding:10px 12px;transition:border .15s,background .15s}
+.prod:hover{border-color:#93c5fd}
+.prod.on{border:2px solid var(--blue);background:var(--blue-soft);padding:9px 11px}
+.prod .hd input,.promo input{accent-color:var(--blue)}
+.tag{background:#fff6dc;color:#915f00}
+.seg button{min-height:36px;border:1px solid var(--field);border-radius:8px;font-size:13px}
+.seg button:hover{border-color:var(--blue)}
+.seg button.sel{background:var(--blue);border-color:var(--blue)}
+.actions{border-radius:12px;box-shadow:0 -4px 16px rgba(16,24,40,.06);padding:14px}
+.total strong{color:var(--blue2)}
+.btn{min-height:42px;border-radius:8px;font-weight:600;background:var(--blue)}
+.btn:hover{background:var(--blue2)}
+.btn.ghost{background:#fff;color:var(--blue);border:1px solid var(--blue)}
+.btn.ghost:hover{background:var(--blue-soft)}
+.ct-only .btn,#hdp,#hd{background:var(--blue2)!important}
+.paper{border-radius:12px;box-shadow:0 1px 2px rgba(16,24,40,.06),0 8px 24px rgba(16,24,40,.06)}
+#login{max-width:440px;margin:70px auto;padding:22px 20px;text-align:center}
+#login .logo{width:48px;height:48px;font-size:18px;margin:0 auto 12px}
+#login h2{display:block;font-size:18px;margin:0 0 6px}
+#login .lsub{margin:0 0 8px;color:var(--mute);font-size:13px}
+#login label.f,#login input{text-align:left}
+#hist th{font-size:12px;color:var(--mute)}
+#hist .btn{min-height:32px;font-size:13px}
+@media(max-width:900px){
+  aside.side{position:static;width:auto;flex-direction:row;flex-wrap:wrap;align-items:center;padding:10px 12px;gap:8px 12px;overflow:visible}
+  .side .brand{display:flex;align-items:center;gap:10px;padding:0}.side h1{margin:0;font-size:15px}.side .brand p{display:none}
+  .side .tabs{flex-direction:row;margin:0;order:3;width:100%}.side .tabs button{min-height:38px;flex:1;text-align:center}
+  .side .pill{margin:0}.side .spacer{display:none}.side .btn.out{margin-left:auto}
+  .main{margin-left:0}.wrap,#hist{padding:14px}
+  input,select,textarea{font-size:16px}
+}
+</style>
 </head>
 <body>
-<header class="top">
-  <div><h1>Soạn báo giá MISA AMIS</h1><p>Chọn gói, nhập thông tin khách hàng – xem trước trực tiếp, in hoặc lưu PDF, lưu lịch sử báo giá</p></div>
-  <div class="userbar"><span id="modeNote"></span><button class="btn hidden" id="logoutBtn" type="button">Đăng xuất</button></div>
-</header>
+<aside class="side">
+  <div class="brand"><div class="logo">M</div><h1>Báo giá &amp; Hợp đồng MISA</h1><p>Soạn báo giá MISA AMIS · Nội bộ</p></div>
+  <nav class="tabs hidden" id="tabs"><button type="button" data-tab="form" class="sel">Báo giá</button><button type="button" data-tab="ct">Hợp đồng</button><button type="button" data-tab="hist">Lịch sử</button></nav>
+  <span class="pill" id="modeNote">Chưa đăng nhập</span>
+  <div class="spacer"></div>
+  <button class="btn out hidden" id="logoutBtn" type="button">Đăng xuất</button>
+</aside>
+<div class="main">
 
 <section class="card" id="login">
+  <div class="logo">M</div>
   <h2>Đăng nhập để dùng công cụ</h2>
-  <p style="margin:0 0 6px;color:var(--mute);font-size:13px">Dùng tài khoản nội bộ đã được quản trị cấp quyền.</p>
+  <p class="lsub">Chỉ mở cho tài khoản nội bộ đã được quản trị cấp quyền.</p>
   <label class="f" for="lg_email">Email</label><input id="lg_email" type="email" autocomplete="username">
   <label class="f" for="lg_pass">Mật khẩu</label><input id="lg_pass" type="password" autocomplete="current-password">
-  <button class="btn" id="lg_btn" type="button" style="width:100%;margin-top:12px">Đăng nhập</button>
-  <div class="msg" id="lg_msg" aria-live="polite" style="margin-top:8px">Đang kết nối…</div>
+  <button class="btn" id="lg_btn" type="button" style="width:100%;margin-top:14px">Đăng nhập</button>
+  <div class="msg" id="lg_msg" aria-live="polite" style="margin-top:10px;text-align:center">Đang kết nối…</div>
 </section>
-
-<nav class="tabs hidden" id="tabs"><button type="button" data-tab="form" class="sel">Báo giá</button><button type="button" data-tab="ct">Hợp đồng</button><button type="button" data-tab="hist">Lịch sử</button></nav>
 
 <section id="hist" class="hidden"><div class="card">
   <h2>Lịch sử báo giá</h2>
@@ -228,6 +293,7 @@ body.print-ct{background:#fff}
   </div>
 
   <div class="paperwrap"><div class="paper" id="paper"></div></div>
+</div>
 </div>
 
 <script>
@@ -1261,7 +1327,7 @@ try {
   firebase.initializeApp(FIREBASE_CONFIG);
   db = firebase.firestore();
   firebase.auth().onAuthStateChanged(async user => {
-    if (!user) { ME = ROLE = null; showApp(false); $('modeNote').textContent = ''; lgMsg('Chỉ tài khoản nội bộ đã được cấp quyền mới đăng nhập được.'); return; }
+    if (!user) { ME = ROLE = null; showApp(false); $('modeNote').textContent = 'Chưa đăng nhập'; lgMsg('Chỉ tài khoản nội bộ đã được cấp quyền mới đăng nhập được.'); return; }
     try {
       const snap = await db.collection('users').doc(user.uid).get(), info = snap.exists ? snap.data() : null;
       ROLE = info && ROLE_LABEL[info.role] ? info.role : null;
