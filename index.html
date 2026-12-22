@@ -291,6 +291,8 @@ const XLHD_FEE = 500000;          // phí duy trì phần mềm xử lý hóa đ
 const XLHD_YEAR_PCT = y => y >= 5 ? 20 : y >= 3 ? 15 : y >= 2 ? 10 : 0; // giảm theo số năm duy trì
 const XLHD_WS_PCT = 30;           // chương trình hội thảo
 const XLHD_ACC_PCT = 15;          // giảm theo PMKT (cách báo không phí duy trì)
+const MTT_FREE_OPTS = [0, 10, 15, 20]; // HĐ máy tính tiền, miễn phí khởi tạo: mức giảm chọn sẵn (hoặc tự nhập)
+const mttFreePct = st => st.mpct === 'c' ? Math.min(100, Math.max(0, +st.mcus || 0)) : st.mpct !== undefined ? +st.mpct : (st.accpol ? XLHD_ACC_PCT : 0);
 const MTT_SETUP_FEE = 500000;     // phí khởi tạo HĐ máy tính tiền
 const MTT_PCT = num => num >= 10000 ? 20 : num >= 5000 ? 10 : 0; // mức giảm mặc định theo số lượng
 const MTT_PCT_OPTS = num => num > MTT_GIFT_FROM ? [0, 10, 20, 30] : [0, 10, 20]; // có phí khởi tạo: nhân viên chọn; gói trên 100.000 số thêm 30%
@@ -512,7 +514,7 @@ function model(){
     if (p.kind === 'mtt') {
       const withAcc = st.free === undefined ? (S.acc.on && (S.acc.terms||[]).length > 0) : !!st.free; // true = miễn phí khởi tạo
       const mttOpts = MTT_PCT_OPTS(o.num);
-      const pct = withAcc ? (st.accpol ? XLHD_ACC_PCT : 0) : (mttOpts.includes(+st.pct) ? +st.pct : MTT_PCT(o.num));
+      const pct = withAcc ? mttFreePct(st) : (mttOpts.includes(+st.pct) ? +st.pct : MTT_PCT(o.num));
       const price = o.p + MTT_SETUP_FEE; // giá gốc đã gồm phí khởi tạo
       const net = ((withAcc ? 0 : MTT_SETUP_FEE) + Math.round(o.p * (100 - pct) / 100)) * q;
       const gnum = o.num > MTT_GIFT_FROM ? Math.max(0, Math.round(+st.giftNum || 0)) : 0;
@@ -618,7 +620,9 @@ function renderForm(){
     const withAcc = st.free === undefined ? (S.acc.on && (S.acc.terms||[]).length > 0) : !!st.free;
     const gift = o.num > MTT_GIFT_FROM ? mttGiftIn(st, ix) : '';
     const feeSel = `<label class="f" for="mttFee_${ix}">Phí khởi tạo ${fmt(MTT_SETUP_FEE)}</label><select id="mttFee_${ix}" data-p="hdmtt" data-o="${ix}" data-f="free"><option value="0" ${withAcc ? '' : 'selected'}>Có phí khởi tạo</option><option value="1" ${withAcc ? 'selected' : ''}>Miễn phí khởi tạo (triển khai chung phần mềm kế toán)</option></select>`;
-    if (withAcc) return feeSel + `<label class="promo"><input type="checkbox" data-p="hdmtt" data-o="${ix}" data-f="accpol" ${st.accpol?'checked':''}><span><b>Áp dụng chính sách giảm ${XLHD_ACC_PCT}% theo phần mềm kế toán</b></span></label>` + gift;
+    if (withAcc) { const sel = st.mpct === 'c' ? 'c' : mttFreePct(st), custom = sel === 'c' || !MTT_FREE_OPTS.includes(sel);
+      return feeSel + `<label class="f" for="mttFreePct_${ix}">Mức giảm giá gói</label><select id="mttFreePct_${ix}" data-p="hdmtt" data-o="${ix}" data-f="mpct">${MTT_FREE_OPTS.map(v => `<option value="${v}" ${!custom && sel === v ? 'selected' : ''}>${v ? 'Giảm ' + v + '%' : 'Không giảm'}</option>`).join('')}<option value="c" ${custom ? 'selected' : ''}>Tự nhập %</option></select>` +
+        (custom ? `<label class="f" for="mttFreeCus_${ix}">Phần trăm giảm (nhân viên tự nhập)</label><input id="mttFreeCus_${ix}" type="number" min="0" max="100" step="0.5" inputmode="decimal" placeholder="VD: 25" value="${esc(String(st.mcus ?? (sel === 'c' ? '' : sel)))}" data-p="hdmtt" data-o="${ix}" data-f="mcus">` : '') + gift; }
     const cur = MTT_PCT_OPTS(o.num).includes(+st.pct) ? +st.pct : MTT_PCT(o.num);
     return feeSel + `<label class="f" for="mttPct_${ix}">Mức giảm</label><select id="mttPct_${ix}" data-p="hdmtt" data-o="${ix}" data-f="pct">${MTT_PCT_OPTS(o.num).map(v => `<option value="${v}" ${cur === v ? 'selected' : ''}>${v ? 'Giảm ' + v + '%' : 'Không giảm'}</option>`).join('')}</select>` + gift; };
   const priceOf = (p, o) => fmt(p.kind === 'mtt' ? o.p + MTT_SETUP_FEE : o.p);
@@ -782,7 +786,7 @@ const RULES = [
   [/^Giảm (\d+)% \(hội thảo\)$/, m => ['Discount ' + m[1] + '% (seminar program)', '优惠' + m[1] + '%（研讨会活动）']],
   [/^Giảm (\d+)% giá gói$/, m => [m[1] + '% off the package price', '套餐价优惠' + m[1] + '%']],
   [/^Giảm (\d+)% phí thuê bao$/, m => [m[1] + '% off the subscription fee', '订阅费优惠' + m[1] + '%']],
-  [/^Giảm (\d+)%$/, m => ['Discount ' + m[1] + '%', '优惠' + m[1] + '%']],
+  [/^Giảm (\d+(?:[.,]\d+)?)%$/, m => ['Discount ' + m[1] + '%', '优惠' + m[1] + '%']],
   [/^Phí thuê bao ([\d.]+)\/năm$/, m => ['Subscription fee ' + cn(m[1]) + '/year', '订阅费' + cn(m[1]) + '/年']],
   [/^Phí thuê bao ([\d.]+)\/năm – (.+)$/, (m,L,T) => { const a = T(m[2]); return a ? ['Subscription fee ' + cn(m[1]) + '/year – ' + a[0], '订阅费' + cn(m[1]) + '/年 – ' + a[1]] : null; }]
 ];
@@ -951,6 +955,7 @@ document.addEventListener('input', e => {
   if (t.dataset.acc === 'addUsers') { S.acc.addUsers = +t.value || 0; return refresh(); }
   if (t.dataset.p && t.dataset.f === 'pct') { tgt(t).pct = t.value; return refresh(); }
   if (t.dataset.p && t.dataset.f === 'giftNum') { tgt(t).giftNum = t.value; return refresh(); }
+  if (t.dataset.p && t.dataset.f === 'mcus') { const st = tgt(t); st.mpct = 'c'; st.mcus = t.value; return refresh(); }
   if (t.dataset.p && t.dataset.f === 'q') { tgt(t).q = +t.value || 1; return refresh(); }
 });
 document.addEventListener('change', e => {
@@ -964,6 +969,7 @@ document.addEventListener('change', e => {
   if (t.dataset.p && t.dataset.f === 'add') { tgt(t).add = +t.value; return refresh(); }
   if (t.dataset.p && t.dataset.f === 'free') { tgt(t).free = t.value === '1'; renderForm(); return refresh(); }
   if (t.dataset.p && t.dataset.f === 'gift') { tgt(t).gift = +t.value; return refresh(); }
+  if (t.dataset.p && t.dataset.f === 'mpct') { const st = tgt(t); st.mpct = t.value === 'c' ? 'c' : +t.value; if (st.mpct === 'c' && st.mcus === undefined) st.mcus = ''; renderForm(); return refresh(); }
   if (t.dataset.p && t.dataset.f === 'accpct') { tgt(t).accpct = +t.value; return refresh(); }
   if (t.dataset.p && t.dataset.f === 'years') { tgt(t).years = +t.value; return refresh(); }
   if (t.dataset.p && (t.dataset.f === 'ws' || t.dataset.f === 'accpol')) { tgt(t)[t.dataset.f] = t.checked; return refresh(); }
