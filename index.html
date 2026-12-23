@@ -1105,7 +1105,7 @@ const placeEn = s => { const t = String(s || '').trim(); const k = t.normalize('
   if (/^ha noi$/i.test(k)) return 'Hanoi'; if (/ho chi minh/i.test(k)) return 'Ho Chi Minh City'; return k || DOTS; };
 const fmtC = n => Math.round(n || 0).toLocaleString('en-US');
 const ROMAN = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII','XIII','XIV','XV'];
-const DOTS = '……………………';
+const DOTS = ''; // ô trống để trống, không in dấu chấm chấm
 const isoToday = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
 const ddmmyyyy = x => String(x.getDate()).padStart(2,'0') + '/' + String(x.getMonth()+1).padStart(2,'0') + '/' + x.getFullYear();
 function contractModel(){
@@ -1161,8 +1161,14 @@ async function fillDocx(path, fn){
   const res = await fetch(path, {cache: 'no-cache'});
   if (!res.ok) throw new Error('Chưa có file mẫu "' + path + '" trên GitHub – cần tải file này lên kho baogia-moi.');
   const zip = await JSZip.loadAsync(await res.arrayBuffer());
-  const xml = await zip.file('word/document.xml').async('string');
-  zip.file('word/document.xml', fn(xml));
+  // phông: mẫu ghi "Liberation Serif" và phông Trung "SimSun" (Windows không có Liberation nên hiện sai phông) → Times New Roman / Arial
+  const fixFont = t => t.replace(/Liberation Serif/g, 'Times New Roman').replace(/Liberation Sans/g, 'Arial').replace(/ w:eastAsia="(SimSun|宋体|MS Mincho|NSimSun)"/g, ' w:eastAsia="Times New Roman"');
+  for (const name of Object.keys(zip.files).filter(n => /^word\/(document|styles|numbering|header\d*|footer\d*|footnotes|endnotes)\.xml$/.test(n))) {
+    let t = fixFont(await zip.file(name).async('string'));
+    if (name === 'word/document.xml') t = fn(t);
+    t = t.replace(/ w:leader="(dot|middleDot|hyphen|underscore|heavy)"/g, ''); // không in đường chấm chấm
+    zip.file(name, t);
+  }
   return zip.generateAsync({type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', compression: 'DEFLATE'});
 }
 /* Tạo hợp đồng + thỏa thuận bảo mật đi kèm, theo ngôn ngữ đã chọn */
