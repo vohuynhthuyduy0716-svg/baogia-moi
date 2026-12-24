@@ -1113,7 +1113,7 @@ function numEn(n){
 }
 const placeEn = s => { const t = String(s || '').trim(); const k = t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g,'d').replace(/Đ/g,'D');
   if (/^ha noi$/i.test(k)) return 'Hanoi'; if (/ho chi minh/i.test(k)) return 'Ho Chi Minh City'; return k || DOTS; };
-const fmtC = n => Math.round(n || 0).toLocaleString('en-US');
+const fmtC = n => Math.round(n || 0).toLocaleString('vi-VN'); // 6.950.000 như mẫu hợp đồng
 const ROMAN = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII','XIII','XIV','XV'];
 const DOTS = ''; // ô trống để trống, không in dấu chấm chấm
 const isoToday = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
@@ -1137,9 +1137,28 @@ function contractModel(){
     return {G_TEN: (ROMAN[gi] || gi + 1) + '/ ' + g.title, G_TT: fmtC(gg), G_UD: gd ? fmtC(gd) : '-', G_SAU: fmtC(gn), rows};
   });
   const extra = m.allTotals[0] ? m.allTotals[0].extra : 0, total = Math.max(0, N - extra);
+  /* bảng hàng hóa mục 2.1 theo mẫu hợp đồng: STT | Sản phẩm/dịch vụ | ĐVT | Đơn giá | Số lượng | Thành tiền, sau đó Tổng cộng / Ưu đãi / Tổng thanh toán */
+  const items = [], gifts = [];
+  m.groups.forEach(g => {
+    const isAcc = g.rows[0] && g.rows[0].feat;
+    g.rows.filter(r => !r.feat).forEach((r, ri) => {
+      const yearly = r.unit === 'Năm', q = +r.qty || 1;
+      (r.sub || []).map(x => x.replace(/^\s*\+\s*/, '')).concat(String(r.disc || '').split('\n')).map(x => x.trim()).filter(x => /^Tặng/.test(x)).forEach(x => { if (!gifts.includes(x)) gifts.push(x); });
+      let lines = [r.name];
+      if (isAcc && ri === 0 && S.acc.on) {
+        const P = ACC[S.acc.plan], src = String(P.mods || '').replace(/\*\*|~~|\^\^/g, '').replace(/^•\s*Phần mềm bao gồm nghiệp vụ:\s*/, '').replace(/\s+trên mọi thiết bị[\s\S]*$/, '');
+        const mods = []; let cur = '', depth = 0;
+        for (const ch of src) { if (ch === '(') depth++; if (ch === ')') depth--; if (ch === ';' && !depth) { mods.push(cur.trim()); cur = ''; } else cur += ch; }
+        if (cur.trim()) mods.push(cur.trim());
+        lines = ['Gói phần mềm kế toán ' + P.label + ':', ...mods.filter(Boolean).map((x, i, a) => '- ' + x + (i < a.length - 1 ? ';' : ''))];
+      }
+      items.push({lines, unit: r.unit || '', price: fmtC(yearly ? r.price / q : r.price), qty: String(r.qty), amount: fmtC(yearly ? r.price : r.price * q)});
+    });
+  });
+  const table = {items, gifts, gross: fmtC(G), disc: (D + extra) ? '-' + fmtC(D + extra) : '', hasDisc: (D + extra) > 0 || gifts.length > 0, total: fmtC(total)};
   const v = s => String(s || '').trim() || DOTS;
   const rep = String(S.ctRep || '').trim(), title = String(S.ctTitle || '').trim();
-  return {company: m.company, multi: m.multi, groups, extra,
+  return {company: m.company, multi: m.multi, groups, extra, table,
     fields: {SO_HD: v(S.ctNo), NGAY: d, THANG: mo, NAM: y, NOI_KY: v(S.ctPlace), TEN_KH: v(m.company), DIA_CHI: v(m.addr), DAI_DIEN: v(rep), CHUC_VU: v(title), MST: v(m.mst),
       DIEN_THOAI: v(S.ctPhone), EMAIL: v(S.ctEmail), TONG_TT: fmtC(G), TONG_UD: D ? fmtC(D) : '-', TONG_SAU: fmtC(N), UDK: fmtC(extra), UDK_AM: '-' + fmtC(extra),
       TT_TT: fmtC(G), TT_UD: fmtC(D + extra), TT_SAU: fmtC(total), BANG_CHU: docSo(total),
@@ -1159,14 +1178,30 @@ function fillContractXml(xml, c){
     const e = xml.indexOf('</w:tr>', i) + '</w:tr>'.length;
     return [s, e];
   };
-  const g = rowRange('{{G_TEN}}'), r = rowRange('{{R_TEN}}');
-  if (!g || !r) throw new Error('File mẫu hợp đồng thiếu dòng {{G_TEN}} / {{R_TEN}} trong bảng giá.');
-  const groupTpl = xml.slice(g[0], g[1]), itemTpl = xml.slice(r[0], r[1]);
-  const rows = c.groups.map(gr => fill(groupTpl, {G_TEN: gr.G_TEN, G_TT: gr.G_TT, G_UD: gr.G_UD, G_SAU: gr.G_SAU}) + gr.rows.map(it => fill(itemTpl, it)).join('')).join('');
-  xml = xml.slice(0, Math.min(g[0], r[0])) + rows + xml.slice(Math.max(g[1], r[1]));
-  if (!c.extra) { const u = rowRange('{{UDK}}'); if (u) xml = xml.slice(0, u[0]) + xml.slice(u[1]); }
+  const gi = xml.indexOf('{{G_TEN}}');
+  if (gi < 0 || !rowRange('{{R_TEN}}')) throw new Error('File mẫu hợp đồng thiếu dòng {{G_TEN}} / {{R_TEN}} trong bảng giá.');
+  const ts = xml.lastIndexOf('<w:tbl>', gi), te = xml.indexOf('</w:tbl>', gi) + '</w:tbl>'.length;
+  xml = xml.slice(0, ts) + itemTableXml(c.table, escX) + xml.slice(te);
   if (S.ctTerm === 'pkg' || S.ctTerm === 'text') xml = xml.split('Từ {{TU_NGAY}} đến {{DEN_NGAY}}').join('{{THOI_HAN}}').split('From {{TU_NGAY}} to {{DEN_NGAY}}').join('{{THOI_HAN_EN}}'); // thời hạn theo gói / tự gõ
   return fill(xml, c.fields);
+}
+/* bảng hàng hóa theo mẫu: viền đen, tiêu đề nền xám, Times New Roman */
+function itemTableXml(t, escX){
+  const W = [620, 3560, 880, 1720, 1080, 2032];
+  const bd = '<w:tcBorders>' + ['top','left','bottom','right'].map(k => `<w:${k} w:val="single" w:sz="6" w:space="0" w:color="000000"/>`).join('') + '</w:tcBorders>';
+  const run = (txt, o) => `<w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/>${o.b ? '<w:b/><w:bCs/>' : ''}${o.color ? `<w:color w:val="${o.color}"/>` : ''}</w:rPr><w:t xml:space="preserve">${escX(txt)}</w:t></w:r>`;
+  const para = (txt, o) => `<w:p><w:pPr><w:spacing w:before="20" w:after="20" w:line="252" w:lineRule="auto"/><w:jc w:val="${o.jc || 'left'}"/></w:pPr>${txt === '' ? '' : run(txt, o)}</w:p>`;
+  const cell = (span, lines, o = {}) => { const w = W.slice(span[0], span[1]).reduce((a, b) => a + b, 0), n = span[1] - span[0];
+    return `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${n > 1 ? `<w:gridSpan w:val="${n}"/>` : ''}${bd}${o.shade ? `<w:shd w:val="clear" w:color="auto" w:fill="${o.shade}"/>` : ''}<w:tcMar><w:top w:w="40" w:type="dxa"/><w:left w:w="80" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tcMar><w:vAlign w:val="center"/></w:tcPr>${(lines.length ? lines : ['']).map(x => para(x, o)).join('')}</w:tc>`; };
+  const row = (cells, head) => `<w:tr><w:trPr>${head ? '<w:tblHeader/>' : ''}<w:cantSplit/></w:trPr>${cells.join('')}</w:tr>`;
+  const H = {shade: 'D9D9D9', b: true, jc: 'center'};
+  const rows = [row([cell([0,1], ['STT'], H), cell([1,2], ['Sản phẩm/dịch vụ'], H), cell([2,3], ['ĐVT'], H), cell([3,4], ['Đơn giá (VNĐ)'], H), cell([4,5], ['Số lượng'], H), cell([5,6], ['Thành tiền (VNĐ)'], H)], true)];
+  t.items.forEach((it, i) => rows.push(row([cell([0,1], [String(i + 1)], {jc: 'center'}), cell([1,2], it.lines), cell([2,3], [it.unit], {jc: 'center'}),
+    cell([3,4], [it.price], {jc: 'right'}), cell([4,5], [it.qty], {jc: 'right'}), cell([5,6], [it.amount], {jc: 'right'})])));
+  rows.push(row([cell([0,1], []), cell([1,5], ['Tổng cộng'], {b: true}), cell([5,6], [t.gross], {b: true, jc: 'right'})]));
+  if (t.hasDisc) rows.push(row([cell([0,1], []), cell([1,5], ['Ưu đãi', ...t.gifts.map(x => '+ ' + x)], {b: true}), cell([5,6], [t.disc || '-'], {b: true, jc: 'right', color: t.disc ? 'FF0000' : ''})]));
+  rows.push(row([cell([0,1], []), cell([1,5], ['Tổng thanh toán'], {b: true}), cell([5,6], [t.total], {b: true, jc: 'right'})]));
+  return `<w:tbl><w:tblPr><w:tblW w:w="${W.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid>${W.map(w => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows.join('')}</w:tbl>`;
 }
 const fillFields = (xml, vals) => { const escX = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   return Object.keys(vals).reduce((t, k) => t.split('{{' + k + '}}').join(escX(vals[k])), xml); };
