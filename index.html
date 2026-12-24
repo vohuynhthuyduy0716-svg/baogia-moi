@@ -1217,6 +1217,14 @@ async function fillDocx(path, fn){
   for (const name of Object.keys(zip.files).filter(n => /^word\/(document|styles|numbering|header\d*|footer\d*|footnotes|endnotes)\.xml$/.test(n))) {
     let t = fixFont(await zip.file(name).async('string'));
     if (name === 'word/document.xml') t = fn(t);
+    // số tự động có chữ (Điều 1., 1.1., a)…) mà mẫu không ghi phông → Word lấy phông mặc định (không chân); gán Times New Roman
+    if (name === 'word/numbering.xml') t = t.replace(/<w:lvl [^>]*>[\s\S]*?<\/w:lvl>/g, lv => {
+      if (!/<w:lvlText w:val="[^"]*%\d/.test(lv) || /<w:rFonts [^>]*w:ascii=/.test(lv)) return lv;
+      const TNR = '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman" w:hint="default"/>';
+      if (/<w:rFonts [^>]*\/>/.test(lv)) return lv.replace(/<w:rFonts [^>]*\/>/, TNR);
+      if (/<w:rPr>/.test(lv)) return lv.replace('<w:rPr>', '<w:rPr>' + TNR);
+      return lv.replace('</w:lvl>', '<w:rPr>' + TNR + '</w:rPr></w:lvl>');
+    });
     t = t.replace(/ w:leader="(dot|middleDot|hyphen|underscore|heavy)"/g, ''); // không in đường chấm chấm
     zip.file(name, t);
   }
