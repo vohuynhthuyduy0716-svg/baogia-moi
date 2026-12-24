@@ -122,6 +122,11 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid v
   body.print-ct{margin:0!important}
 }
 #ctPrint{display:none}
+#ctPreview{background:#e5e7eb;border-radius:12px;padding:12px;min-height:300px}
+#ctPreview .ctpv-msg{font-size:13px;color:var(--mute);padding:2px 4px 10px}
+#ctPreview section{background:#fff;box-shadow:0 1px 4px rgba(16,24,40,.15);margin:0 auto 12px}
+#ctPreview .ctpv-doc{transform-origin:top left}
+#ctPvBody{overflow:hidden}
 body.print-ct{background:#fff}
 body.print-ct #ctPrint{display:block;position:absolute;left:-20000px;top:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 @media screen{body.print-ct #ctPrint .xprint>header,body.print-ct #ctPrint .xprint>footer{opacity:0;pointer-events:none}}
@@ -296,7 +301,7 @@ button:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
     </div>
   </div>
 
-  <div class="paperwrap"><div class="paper" id="paper"></div></div>
+  <div class="paperwrap"><div class="paper q-only" id="paper"></div><div class="ct-only" id="ctPreview"><div class="ctpv-msg" id="ctPvMsg">Đang dựng bản xem trước hợp đồng…</div><div id="ctPvBody"></div></div></div>
 </div>
 </div>
 
@@ -1016,7 +1021,7 @@ const ctSummary = () => { const m = model(), el = $('ctSum'); if (!el) return;
   const pk = m.groups.map(g => esc(g.title)).join(', ');
   el.innerHTML = `<div><b>${esc(m.company || '…')}</b></div><div>MST: ${esc(m.mst || '…')}</div><div>Địa chỉ: ${esc(m.addr || '…')}</div><div>Gói: ${pk || '<i>chưa chọn gói</i>'}</div>`; };
 const termUI = () => { const m = S.ctTerm || ''; $('ctTermDates').classList.toggle('hidden', m !== ''); $('ctTermTextBox').classList.toggle('hidden', m !== 'text'); };
-const refresh = () => { save(); renderPaper(); ctSummary(); termUI(); };
+const refresh = () => { save(); renderPaper(); ctSummary(); termUI(); ctPreviewSoon(); };
 
 /* ---------- sự kiện ---------- */
 const tgt = t => { const st = S.prods[t.dataset.p]; if (t.dataset.o === undefined) return st; st.per = st.per || {}; return st.per[t.dataset.o] = st.per[t.dataset.o] || {}; };
@@ -1427,6 +1432,41 @@ async function printDocxFile(f, box){
   await new Promise(r => { const done = () => { window.removeEventListener('afterprint', done); r(); }; window.addEventListener('afterprint', done); setTimeout(() => window.print(), 200); });
   document.title = old; st.remove();
 }
+/* Xem trước hợp đồng ở khung bên phải khi đang ở tab Hợp đồng (cập nhật sau mỗi lần sửa) */
+let ctPvTimer = null, ctPvRun = 0;
+function ctPreviewSoon(ms = 900){
+  if (!$('app') || $('app').dataset.mode !== 'ct') return;
+  clearTimeout(ctPvTimer); ctPvTimer = setTimeout(ctPreviewRender, ms);
+}
+async function ctPreviewRender(){
+  const run = ++ctPvRun, note = $('ctPvMsg'), body = $('ctPvBody');
+  const m = model(), c = contractModel();
+  const v = validate(m) || (c.multi ? 'Hợp đồng chỉ lập cho 1 phương án: chọn đúng 1 thời hạn phần mềm kế toán và 1 option cho mỗi gói' : '');
+  if (v) { note.textContent = 'Chưa xem trước được: ' + v.replace(/<[^>]+>/g, ''); body.innerHTML = ''; return; }
+  if (!window.docx || !docx.renderAsync || typeof JSZip === 'undefined') { note.textContent = 'Không tải được thư viện xem hợp đồng – kiểm tra mạng rồi tải lại trang.'; return; }
+  note.textContent = 'Đang cập nhật bản xem trước…';
+  try {
+    const lang = S.ctLang === 'en' ? 'en' : '';
+    const blobs = await Promise.all([fillDocx(TPL.hd[lang], xml => fillContractXml(xml, c)), fillDocx(TPL.nda[lang], xml => fillFields(xml, c.fields))]);
+    if (run !== ctPvRun) return;
+    const box = document.createElement('div'); box.style.cssText = 'position:absolute;left:-20000px;top:0';
+    document.body.appendChild(box);
+    const docs = [];
+    for (const [i, b] of blobs.entries()) {
+      const fx = await flattenDocxNumbering(b), d = document.createElement('div'); d.className = 'ctpv-doc'; box.appendChild(d);
+      await docx.renderAsync(fx.blob, d, null, {className: 'ctpv' + i, inWrapper: false, ignoreLastRenderedPageBreak: true, breakPages: true, experimental: false});
+      await Promise.all([...d.querySelectorAll('img')].map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; })));
+      fixDocxTabs(d, fx.tabs); docs.push(d);
+    }
+    if (run !== ctPvRun) { box.remove(); return; }
+    body.innerHTML = ''; docs.forEach(d => body.appendChild(d)); box.remove();
+    const fit = () => { const w = body.clientWidth; docs.forEach(d => { const sec = d.querySelector('section'); if (!sec) return; const k = Math.min(1, w / sec.offsetWidth);
+      d.style.transform = k < 1 ? `scale(${k})` : ''; d.style.height = k < 1 ? (d.scrollHeight * k) + 'px' : ''; d.style.width = k < 1 ? sec.offsetWidth + 'px' : ''; }); };
+    docs.forEach(d => { d.style.transform = ''; d.style.height = ''; }); fit();
+    note.textContent = 'Bản xem trước hợp đồng và thỏa thuận bảo mật theo thông tin đang nhập (ngắt trang khi in có thể khác một chút).';
+  } catch (e) { if (run === ctPvRun) { note.textContent = 'Chưa xem trước được: ' + (e && e.message || e); body.innerHTML = ''; } }
+}
+window.addEventListener('resize', () => ctPreviewSoon(300));
 $('hdp').addEventListener('click', async () => {
   ctBtns(false); msg('Đang tạo hợp đồng PDF…');
   let box = $('ctPrint');
@@ -1486,7 +1526,7 @@ function showApp(on){
 }
 function showTab(t){
   $('app').classList.toggle('hidden', t === 'hist'); $('hist').classList.toggle('hidden', t !== 'hist');
-  $('app').dataset.mode = t === 'ct' ? 'ct' : 'q'; $('msg').innerHTML = ''; if (t === 'ct') ctSummary();
+  $('app').dataset.mode = t === 'ct' ? 'ct' : 'q'; $('msg').innerHTML = ''; if (t === 'ct') { ctSummary(); ctPreviewSoon(0); }
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('sel', b.dataset.tab === t));
   if (t === 'hist') loadHist();
 }
