@@ -327,6 +327,12 @@ const featMods = tier => {
     + '**Tổng hợp; Phân tích tài chính cơ bản; Chat nội bộ, gửi chứng từ, báo cáo** trên mọi thiết bị truy cập internet. Toàn bộ dữ liệu lưu trữ online không lo mất dữ liệu';
 };
 const FEAT_STD = featMods(0), FEAT_PRO = featMods(1), FEAT_ENT = featMods(2);
+/* Starter / Enterprise Plus – theo bảng so sánh gói trên store.misa.vn (T12/2026) */
+const FEAT_STARTER = '• Phần mềm bao gồm nghiệp vụ: **Quản lý tiền, thanh toán** (Quỹ; Ngân hàng); **Quản lý mua hàng** (Đơn mua hàng; Chứng từ mua hàng; Công nợ phải trả; Hóa đơn đầu vào); '
+  + '**Quản lý bán hàng** (Chính sách giá bán; Báo giá & đơn hàng; Chứng từ bán hàng; Công nợ phải thu; Phát hành hóa đơn); **Quản lý kho** (Nhập, xuất, tồn kho); '
+  + '**Quản lý thuế** (Tờ khai thuế; Thuế điện tử); **Quản lý tài sản** (Công cụ dụng cụ); **Tiền lương** (Bảng lương); **Tổng hợp** (Kết chuyển lãi lỗ; Báo cáo tài chính); '
+  + '**Kết nối phần mềm bán hàng, hóa đơn**; **Chế độ kế toán theo Thông tư 58**. Toàn bộ dữ liệu lưu trữ online không lo mất dữ liệu';
+const FEAT_ENTPLUS = featMods(2).replace('Phân tích tài chính cơ bản', '^^Phân tích tài chính nâng cao^^');
 const FEAT_LEGEND = {pro:'Chú thích màu: ~~chữ cam~~ = phân hệ bổ sung so với gói Standard', ent:'Chú thích màu: ~~chữ cam~~ = bổ sung so với gói Standard; ^^chữ xanh lá^^ = bổ sung so với gói Professional'};
 const FEAT_SUITE = ['- Số tài khoản được sử dụng tối đa là 03 user và 03 dữ liệu kế toán/năm tài chính',
   '**Bộ giải pháp sẽ tích hợp cùng:**',
@@ -337,9 +343,11 @@ const FEAT_SUITE = ['- Số tài khoản được sử dụng tối đa là 03 u
   '  - Tích hợp, xử lý tự động hóa đơn đầu ra: Tự động kết nối và đồng bộ toàn bộ hóa đơn đầu ra đang sử dụng bên NCC khác về phần mềm kế toán, tự động hạch toán và lưu trữ',
   '+ **PHẦN MỀM HÓA ĐƠN ĐẦU RA:** (Xuất hóa đơn điện tử cho đối tác ngay trên phần mềm kế toán)'];
 const ACC = {
+  starter: {label:'Starter', users:3, addUser:1050000, addBranch:0, mods:FEAT_STARTER, legend:null, price:3650000},
   std: {label:'Standard', users:3, addUser:1350000, addBranch:1950000, mods:FEAT_STD, legend:null, price:4550000},
   pro: {label:'Professional', users:3, addUser:1750000, addBranch:2450000, mods:FEAT_PRO, legend:FEAT_LEGEND.pro, price:5750000},
-  ent: {label:'Enterprise', users:3, addUser:2550000, addBranch:2950000, mods:FEAT_ENT, legend:FEAT_LEGEND.ent, price:6950000}
+  ent: {label:'Enterprise', users:3, addUser:2550000, addBranch:2950000, mods:FEAT_ENT, legend:FEAT_LEGEND.ent, price:6950000},
+  entplus: {label:'Enterprise Plus', users:3, addUser:2550000, addBranch:2950000, mods:FEAT_ENTPLUS, legend:FEAT_LEGEND.ent, price:8150000}
 };
 /* Giá theo MISA Store: năm đầu nguyên giá, giảm 10% phí duy trì từ năm thứ 2 khi trả trước nhiều năm */
 const ACC_YEARS = [2,3,5,7];
@@ -538,7 +546,7 @@ function model(){
   if (S.acc.on && terms.length) {
     const P = ACC[S.acc.plan], au = +S.acc.addUsers || 0;
     featRow = {feat:true, name:`Phần mềm AMIS kế toán - Gói AMIS ${P.label.toUpperCase()} - ${String(P.users).padStart(2,'0')} người dùng - ${fmt(P.price)}/Năm/${String(P.users).padStart(2,'0')} người dùng`,
-      blue:[`- Mua thêm 01 người dùng giá ${fmt(P.addUser)}/Gói/Năm`, `- Mua thêm 01 chi nhánh giá ${fmt(P.addBranch)} VNĐ/Gói/Năm`], sub:[P.mods, ...FEAT_SUITE], unit:'', qty:'', price:0, disc:'', net:0, avg:null};
+      blue:[`- Mua thêm 01 người dùng giá ${fmt(P.addUser)}/Gói/Năm`, ...(P.addBranch ? [`- Mua thêm 01 chi nhánh giá ${fmt(P.addBranch)} VNĐ/Gói/Năm`] : [])], sub:[P.mods, ...FEAT_SUITE], unit:'', qty:'', price:0, disc:'', net:0, avg:null};
     terms.forEach(y => {
       const t = accTerm(P, y), c = accNet(t, accPct(y));
       const rows = [{name:`Gói ${P.label} thời hạn ${t.y} năm`,
@@ -833,10 +841,10 @@ const RULES = [
   [/^Gói ([\d.]+) số hóa đơn(?: × (\d+))?(?: trong (\d+) năm)?$/, m => [
     cn(m[1]) + '-invoice package' + (m[2] ? ' × ' + m[2] : '') + (m[3] ? ' for ' + yEn(m[3]) : ''),
     cn(m[1]) + '张发票套餐' + (m[2] ? ' × ' + m[2] : '') + (m[3] ? '，期限' + yZh(m[3]) : '')]],
-  [/^Gói (Standard|Professional|Enterprise) thời hạn (\d+) năm$/, m => [m[1] + ' package, ' + yEn(m[2]) + ' term', m[1] + ' 套餐，期限' + yZh(m[2])]],
+  [/^Gói (Starter|Standard|Professional|Enterprise Plus|Enterprise) thời hạn (\d+) năm$/, m => [m[1] + ' package, ' + yEn(m[2]) + ' term', m[1] + ' 套餐，期限' + yZh(m[2])]],
   [/^Mua thêm (\d+) người dùng \(([\d.]+)\/người dùng\/năm × (\d+) năm\)$/, m => [
     'Additional ' + m[1] + ' user(s) (' + cn(m[2]) + '/user/year × ' + yEn(m[3]) + ')', '增购' + m[1] + '个用户（' + cn(m[2]) + '/用户/年 × ' + yZh(m[3]) + '）']],
-  [/^Phần mềm AMIS kế toán - Gói AMIS (\w+) - (\d+) người dùng - ([\d.]+)\/Năm\/(\d+) người dùng$/, m => [
+  [/^Phần mềm AMIS kế toán - Gói AMIS ([\w ]+?) - (\d+) người dùng - ([\d.]+)\/Năm\/(\d+) người dùng$/, m => [
     'AMIS accounting software - AMIS ' + m[1] + ' package - ' + m[2] + ' users - ' + cn(m[3]) + '/Year/' + m[4] + ' users',
     'AMIS 会计软件 - AMIS ' + m[1] + ' 套餐 - ' + m[2] + '个用户 - ' + cn(m[3]) + '/年/' + m[4] + '个用户']],
   [/^- Mua thêm 01 người dùng giá ([\d.]+)\/Gói\/Năm$/, m => ['- Additional user: ' + cn(m[1]) + '/Package/Year', '- 增购1个用户：' + cn(m[1]) + '/套餐/年']],
@@ -926,6 +934,10 @@ function dateLineT(vi, L){
 }
 /* tính năng phần mềm kế toán (bản dịch song song với featMods) */
 const featModsT = (tier, L) => {
+  if (tier < 0) return L === 'en'
+    ? '• The software includes: **Cash & payment management** (Cash fund; Bank); **Purchase management** (Purchase orders; Purchase vouchers; Accounts payable; Input invoices); **Sales management** (Pricing policy; Quotations & sales orders; Sales vouchers; Accounts receivable; Invoice issuance); **Inventory management** (Stock in, out and balance); **Tax management** (Tax returns; Electronic tax); **Asset management** (Tools and supplies); **Payroll** (Payroll sheet); **General ledger** (Profit and loss closing; Financial statements); **Connection with sales and invoicing software**; **Accounting regime under Circular 58**. All data is stored online, so there is no risk of data loss'
+    : '• 软件包含以下业务：**资金与付款管理**（现金；银行）；**采购管理**（采购订单；采购凭证；应付账款；进项发票）；**销售管理**（销售价格政策；报价与订单；销售凭证；应收账款；开具发票）；**库存管理**（出入库与库存）；**税务管理**（纳税申报表；电子税务）；**资产管理**（工具用具）；**薪酬**（工资表）；**汇总**（损益结转；财务报表）；**连接销售与发票软件**；**适用第58号通知会计制度**。所有数据在线存储，无需担心数据丢失';
+  if (tier >= 3) return featModsT(2, L).replace('Basic financial analysis', '^^Advanced financial analysis^^').replace('基础财务分析', '^^高级财务分析^^');
   const en = L === 'en', P = x => tier >= 1 ? `~~${x}~~` : '', E = x => tier >= 2 ? `^^${x}^^` : '';
   const hd = tier >= 1 ? (en ? '; ~~Contracts~~' : '；~~合同~~') : '';
   if (en) return '• The software includes: **AVA AI accounting assistant; Cash & payment management** (Cash fund; Cashier; Bank; Loan agreements; Approval workflow); '
@@ -958,7 +970,7 @@ function tmodel(){
   const m = model(), L = S.lang === 'en' || S.lang === 'zh' ? S.lang : '';
   m.lbl = labels(L);
   if (!L) return m;
-  const tier = {std:0, pro:1, ent:2}[S.acc.plan] || 0;
+  const tier = {starter:-1, std:0, pro:1, ent:2, entplus:3}[S.acc.plan] || 0;
   m.groups = m.groups.map(g => ({title:bi(g.title, L), rows:g.rows.map(r => {
     if (r.feat) return Object.assign({}, r, {name:bi(r.name, L), blue:r.blue.map(x => bi(x, L)),
       subT:[featModsT(tier, L), ...FEAT_SUITE.map(x => trOne(x, L) || x)].map(x => x)});
@@ -1149,7 +1161,7 @@ function contractModel(){
       const lbl = r.prodId ? (CT_LABEL[r.prodId] || r.prodName) : '';
       let lines = [lbl ? lbl + ': ' + r.name : r.name];
       if (isAcc && ri === 0 && S.acc.on) {
-        const P = ACC[S.acc.plan], src = String(P.mods || '').replace(/\*\*|~~|\^\^/g, '').replace(/^•\s*Phần mềm bao gồm nghiệp vụ:\s*/, '').replace(/\s+trên mọi thiết bị[\s\S]*$/, '');
+        const P = ACC[S.acc.plan], src = String(P.mods || '').replace(/\*\*|~~|\^\^/g, '').replace(/^•\s*Phần mềm bao gồm nghiệp vụ:\s*/, '').replace(/(\s+trên mọi thiết bị|\.\s*Toàn bộ dữ liệu)[\s\S]*$/, '');
         const mods = []; let cur = '', depth = 0;
         for (const ch of src) { if (ch === '(') depth++; if (ch === ')') depth--; if (ch === ';' && !depth) { mods.push(cur.trim()); cur = ''; } else cur += ch; }
         if (cur.trim()) mods.push(cur.trim());
