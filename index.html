@@ -629,6 +629,7 @@ function model(){
     idxs.forEach(ix => buildProd(p, ostate(st, ix), ix));
     if (idxs.length > 1) multiOpt = true;
     const added = groups.splice(g0);
+    added.forEach(g => g.rows.forEach(r => { r.prodId = p.id; r.prodName = p.name; }));
     if (added.length) groups.push({title:added[0].title, rows:added.flatMap(g => g.rows)});
   });
   const others = groups.filter((g,i) => !(accOpts.length && i === 0)).reduce((a,g) => a + g.rows.reduce((b,r) => b + r.net, 0), 0);
@@ -1144,7 +1145,9 @@ function contractModel(){
     g.rows.filter(r => !r.feat).forEach((r, ri) => {
       const yearly = r.unit === 'Năm', q = +r.qty || 1;
       (r.sub || []).map(x => x.replace(/^\s*\+\s*/, '')).concat(String(r.disc || '').split('\n')).map(x => x.trim()).filter(x => /^Tặng/.test(x)).forEach(x => { if (!gifts.includes(x)) gifts.push(x); });
-      let lines = [r.name];
+      const CT_LABEL = {xlhd: 'meInvoice – Xử lý hóa đơn đầu vào', hddt: 'meInvoice – Hóa đơn điện tử đầu ra', hdmtt: 'meInvoice – Hóa đơn điện tử khởi tạo từ máy tính tiền'};
+      const lbl = r.prodId ? (CT_LABEL[r.prodId] || r.prodName) : '';
+      let lines = [lbl ? lbl + ': ' + r.name : r.name];
       if (isAcc && ri === 0 && S.acc.on) {
         const P = ACC[S.acc.plan], src = String(P.mods || '').replace(/\*\*|~~|\^\^/g, '').replace(/^•\s*Phần mềm bao gồm nghiệp vụ:\s*/, '').replace(/\s+trên mọi thiết bị[\s\S]*$/, '');
         const mods = []; let cur = '', depth = 0;
