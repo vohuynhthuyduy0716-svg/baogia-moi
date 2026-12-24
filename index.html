@@ -269,15 +269,18 @@ button:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
         <div><label class="f" for="ctPhone">Điện thoại</label><input id="ctPhone" data-k="ctPhone" inputmode="tel"></div>
         <div><label class="f" for="ctEmail">Email</label><input id="ctEmail" data-k="ctEmail" type="email"></div>
       </div>
-      <div class="row2">
+      <label class="f" for="ctTerm">Thời hạn quyền sử dụng phần mềm</label>
+      <select id="ctTerm" data-k="ctTerm"><option value="">Từ ngày … đến ngày … (chọn ngày hoặc tự tính)</option><option value="pkg">Căn cứ theo gói khách hàng lựa chọn (mục 2.1)</option><option value="text">Nhân viên tự gõ thời hạn cụ thể</option></select>
+      <div class="row2" id="ctTermDates">
         <div><label class="f" for="ctFrom">Thời hạn sử dụng từ</label><input id="ctFrom" data-k="ctFrom" type="date"></div>
         <div><label class="f" for="ctTo">đến</label><input id="ctTo" data-k="ctTo" type="date"></div>
       </div>
+      <div id="ctTermTextBox" class="hidden"><label class="f" for="ctTermText">Thời hạn cụ thể (in nguyên văn vào hợp đồng)</label><input id="ctTermText" data-k="ctTermText" placeholder="VD: 05 năm kể từ ngày bàn giao Tài khoản Quản trị"></div>
       <div class="row2">
         <div><label class="f" for="ctPlace">Nơi ký</label><input id="ctPlace" data-k="ctPlace"></div>
         <div><label class="f" for="ctLang">Ngôn ngữ hợp đồng</label><select id="ctLang" data-k="ctLang"><option value="">Tiếng Việt</option><option value="en">Song ngữ Việt – Anh</option></select></div>
       </div>
-      <p class="gifts" style="padding:0;margin:8px 0 0">Thời hạn để trống: tự tính từ ngày ký theo số năm phần mềm kế toán. Thông tin xuất hóa đơn và bàn giao lấy theo Bên A.</p>
+      <p class="gifts" style="padding:0;margin:8px 0 0">Chọn "Từ ngày … đến ngày …" mà để trống ngày: tự tính từ ngày ký theo số năm phần mềm kế toán. Thông tin xuất hóa đơn và bàn giao lấy theo Bên A.</p>
     </section>
 
     <div class="actions">
@@ -474,7 +477,7 @@ const inAppsScript = typeof google !== 'undefined' && google.script && google.sc
 
 function defaults(){
   const d = new Date(); d.setDate(d.getDate()+3);
-  const s = {company:'', mst:'', addr:'', deadline:d.toISOString().slice(0,10), seller:'', place:'TP Hồ Chí Minh', ctNo:'', ctDate:'', ctRep:'', ctTitle:'Giám đốc', ctPhone:'', ctEmail:'', ctFrom:'', ctTo:'', ctPlace:'Hà Nội', ctLang:'',
+  const s = {company:'', mst:'', addr:'', deadline:d.toISOString().slice(0,10), seller:'', place:'TP Hồ Chí Minh', ctNo:'', ctDate:'', ctRep:'', ctTitle:'Giám đốc', ctPhone:'', ctEmail:'', ctFrom:'', ctTo:'', ctTerm:'', ctTermText:'', ctPlace:'Hà Nội', ctLang:'',
     extraPct:'', extraAmt:'', note:'', giftMonths:'', acc:{on:true, plan:'std', terms:[5], addUsers:0, code:false}, promos:{pin:true,pout:true}, prods:{}};
   PRODUCTS.forEach(p => s.prods[p.id] = {on:false, i:0, q:1});
   return s;
@@ -708,6 +711,7 @@ function renderForm(){
   $('prods').innerHTML = h;
   $('promos').innerHTML = PROMOS.filter(x => !x.yearly).map(x => `<label class="promo"><input type="checkbox" data-promo="${x.id}" ${S.promos[x.id]?'checked':''}><span>${esc(x.t)}</span></label>`).join('');
   document.querySelectorAll('[data-k]').forEach(el => el.value = S[el.dataset.k] ?? '');
+  if ($('ctTerm')) termUI();
 }
 
 /* ---------- tờ báo giá xem trước ---------- */
@@ -1011,7 +1015,8 @@ function accLine(P, t, c, pct){
 const ctSummary = () => { const m = model(), el = $('ctSum'); if (!el) return;
   const pk = m.groups.map(g => esc(g.title)).join(', ');
   el.innerHTML = `<div><b>${esc(m.company || '…')}</b></div><div>MST: ${esc(m.mst || '…')}</div><div>Địa chỉ: ${esc(m.addr || '…')}</div><div>Gói: ${pk || '<i>chưa chọn gói</i>'}</div>`; };
-const refresh = () => { save(); renderPaper(); ctSummary(); };
+const termUI = () => { const m = S.ctTerm || ''; $('ctTermDates').classList.toggle('hidden', m !== ''); $('ctTermTextBox').classList.toggle('hidden', m !== 'text'); };
+const refresh = () => { save(); renderPaper(); ctSummary(); termUI(); };
 
 /* ---------- sự kiện ---------- */
 const tgt = t => { const st = S.prods[t.dataset.p]; if (t.dataset.o === undefined) return st; st.per = st.per || {}; return st.per[t.dataset.o] = st.per[t.dataset.o] || {}; };
@@ -1134,6 +1139,8 @@ function contractModel(){
       DIEN_THOAI: v(S.ctPhone), EMAIL: v(S.ctEmail), TONG_TT: fmtC(G), TONG_UD: D ? fmtC(D) : '-', TONG_SAU: fmtC(N), UDK: fmtC(extra), UDK_AM: '-' + fmtC(extra),
       TT_TT: fmtC(G), TT_UD: fmtC(D + extra), TT_SAU: fmtC(total), BANG_CHU: docSo(total),
       TU_NGAY: S.ctFrom ? vnDate(S.ctFrom) : ddmmyyyy(from), DEN_NGAY: S.ctTo ? vnDate(S.ctTo) : ddmmyyyy(to),
+      THOI_HAN: S.ctTerm === 'pkg' ? 'căn cứ theo gói Khách hàng lựa chọn chi tiết ở mục 2.1' : String(S.ctTermText || '').trim(),
+      THOI_HAN_EN: S.ctTerm === 'pkg' ? 'based on the package selected by the Customer as detailed in Clause 2.1' : String(S.ctTermText || '').trim(),
       CHUC_VU_HOA: v(title).toUpperCase(), DAI_DIEN_HOA: v(rep).toUpperCase(),
       NGAY_EN: (+d) + ' ' + EN_MONTHS[+mo - 1] + ' ' + y, NOI_KY_EN: placeEn(S.ctPlace), BANG_CHU_EN: numEn(total) + ' Vietnam dong'}};
 }
@@ -1153,6 +1160,7 @@ function fillContractXml(xml, c){
   const rows = c.groups.map(gr => fill(groupTpl, {G_TEN: gr.G_TEN, G_TT: gr.G_TT, G_UD: gr.G_UD, G_SAU: gr.G_SAU}) + gr.rows.map(it => fill(itemTpl, it)).join('')).join('');
   xml = xml.slice(0, Math.min(g[0], r[0])) + rows + xml.slice(Math.max(g[1], r[1]));
   if (!c.extra) { const u = rowRange('{{UDK}}'); if (u) xml = xml.slice(0, u[0]) + xml.slice(u[1]); }
+  if (S.ctTerm === 'pkg' || S.ctTerm === 'text') xml = xml.split('Từ {{TU_NGAY}} đến {{DEN_NGAY}}').join('{{THOI_HAN}}').split('From {{TU_NGAY}} to {{DEN_NGAY}}').join('{{THOI_HAN_EN}}'); // thời hạn theo gói / tự gõ
   return fill(xml, c.fields);
 }
 const fillFields = (xml, vals) => { const escX = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -1177,6 +1185,7 @@ async function buildContract(){
   const v = validate(m) || (c.multi ? 'Hợp đồng chỉ lập cho 1 phương án: chọn đúng 1 thời hạn phần mềm kế toán và 1 option cho mỗi gói' : '')
     || (!String(S.ctRep || '').trim() ? 'Chưa nhập người đại diện khách hàng (tab Hợp đồng)' : '') || (!String(S.ctTitle || '').trim() ? 'Chưa nhập chức vụ người đại diện (tab Hợp đồng)' : '');
   if (v) throw new Error(v);
+  if (S.ctTerm === 'text' && !String(S.ctTermText || '').trim()) throw new Error('Chưa gõ thời hạn quyền sử dụng phần mềm (tab Hợp đồng)');
   if (typeof JSZip === 'undefined') throw new Error('Không tải được thư viện tạo file Word – kiểm tra mạng rồi thử lại.');
   const lang = S.ctLang === 'en' ? 'en' : '';
   const [hd, nda] = await Promise.all([fillDocx(TPL.hd[lang], xml => fillContractXml(xml, c)), fillDocx(TPL.nda[lang], xml => fillFields(xml, c.fields))]);
