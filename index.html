@@ -1128,6 +1128,7 @@ const placeEn = s => { const t = String(s || '').trim(); const k = t.normalize('
   if (/^ha noi$/i.test(k)) return 'Hanoi'; if (/ho chi minh/i.test(k)) return 'Ho Chi Minh City'; return k || DOTS; };
 const fmtC = n => Math.round(n || 0).toLocaleString('vi-VN'); // 6.950.000 như mẫu hợp đồng
 const ROMAN = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII','XIII','XIV','XV'];
+const MISA_STK = '55556666'; // số tài khoản MISA in trên hợp đồng
 const DOTS = ''; // ô trống để trống, không in dấu chấm chấm
 const isoToday = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
 const ddmmyyyy = x => String(x.getDate()).padStart(2,'0') + '/' + String(x.getMonth()+1).padStart(2,'0') + '/' + x.getFullYear();
@@ -1228,7 +1229,7 @@ async function fillDocx(path, fn){
   const fixFont = t => t.replace(/Liberation Serif/g, 'Times New Roman').replace(/Liberation Sans/g, 'Arial').replace(/ w:eastAsia="(SimSun|宋体|MS Mincho|NSimSun)"/g, ' w:eastAsia="Times New Roman"');
   for (const name of Object.keys(zip.files).filter(n => /^word\/(document|styles|numbering|header\d*|footer\d*|footnotes|endnotes)\.xml$/.test(n))) {
     let t = fixFont(await zip.file(name).async('string'));
-    if (name === 'word/document.xml') t = fn(t);
+    if (name === 'word/document.xml') t = fn(t).split('>21137519<').join('>' + MISA_STK + '<'); // số tài khoản MISA mới (mẫu ghi số cũ)
     // số tự động có chữ (Điều 1., 1.1., a)…) mà mẫu không ghi phông → Word lấy phông mặc định (không chân); gán Times New Roman
     if (name === 'word/numbering.xml') t = t.replace(/<w:lvl [^>]*>[\s\S]*?<\/w:lvl>/g, lv => {
       if (!/<w:lvlText w:val="[^"]*%\d/.test(lv) || /<w:rFonts [^>]*w:ascii=/.test(lv)) return lv;
