@@ -218,6 +218,9 @@ button:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
 
 <section id="hist" class="hidden"><div class="card">
   <h2>Lịch sử báo giá</h2>
+  <div class="row2" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin:0 0 12px"><div><label class="f" for="histUser">Lọc theo nhân viên</label><select id="histUser"><option value="">Tất cả nhân viên</option></select></div>
+    <div><label class="f" for="histSearch">Tìm khách hàng / MST</label><input id="histSearch" type="search" placeholder="Gõ tên công ty hoặc mã số thuế"></div></div>
+  <div class="pline" id="histCount" style="margin:0 0 8px"></div>
   <div class="scroll"><table><thead><tr><th>Ngày lưu</th><th>Khách hàng</th><th>MST</th><th>Người tạo</th><th style="text-align:right">Tổng</th><th></th></tr></thead><tbody id="histBody"></tbody></table></div>
 </div></section>
 
@@ -1647,12 +1650,26 @@ async function loadHist(){
     const ref = ROLE === 'admin' ? db.collection(HIST_COL) : db.collection(HIST_COL).where('owner', '==', ME);
     const qs = await ref.limit(300).get();
     histCache = qs.docs.map(d => ({id:d.id, ...d.data()})).sort((a,b) => String(b.savedAt||'').localeCompare(String(a.savedAt||'')));
-    tb.innerHTML = histCache.length ? histCache.map((q,i) => `<tr><td>${esc(new Date(q.savedAt).toLocaleString('vi-VN'))}</td><td>${esc(q.company)}</td><td>${esc(q.mst)}</td><td>${esc(q.ownerEmail)}</td>
-      <td class="n">${(q.totals||[]).map(o => (o.y ? o.y + ' năm: ' : '') + fmt(o.total)).join('<br>')}</td>
-      <td style="text-align:right;white-space:nowrap"><button class="btn ghost" data-open="${i}">Mở lại</button>${ROLE === 'admin' || q.owner === ME ? ` <button class="btn ghost" data-del="${i}">Xóa</button>` : ''}</td></tr>`).join('')
-      : '<tr><td colspan="6" class="empty">Chưa có báo giá nào được lưu.</td></tr>';
+    const sel = $('histUser'), cur = sel.value, emails = [...new Set(histCache.map(q => q.ownerEmail || ''))].filter(Boolean).sort();
+    sel.innerHTML = '<option value="">Tất cả nhân viên (' + histCache.length + ')</option>' + emails.map(m => `<option value="${esc(m)}" ${m === cur ? 'selected' : ''}>${esc(m)} (${histCache.filter(q => q.ownerEmail === m).length})</option>`).join('');
+    sel.parentElement.style.display = ROLE === 'admin' ? '' : 'none'; // nhân viên chỉ thấy báo giá của mình
+    renderHist();
   } catch (e) { tb.innerHTML = `<tr><td colspan="6" style="color:var(--red)">Không tải được lịch sử: ${esc(e && e.message || e)}</td></tr>`; }
 }
+/* hiển thị lịch sử theo bộ lọc nhân viên (email) + ô tìm khách hàng/MST */
+function renderHist(){
+  const tb = $('histBody'), who = $('histUser').value, kw = $('histSearch').value.trim().toLowerCase();
+  const rows = histCache.map((q, i) => [q, i]).filter(([q]) => (!who || q.ownerEmail === who) && (!kw || (String(q.company || '') + ' ' + String(q.mst || '')).toLowerCase().includes(kw)));
+  $('histCount').textContent = histCache.length ? `Đang hiện ${rows.length} / ${histCache.length} báo giá` : '';
+  {
+    tb.innerHTML = rows.length ? rows.map(([q,i]) => `<tr><td>${esc(new Date(q.savedAt).toLocaleString('vi-VN'))}</td><td>${esc(q.company)}</td><td>${esc(q.mst)}</td><td>${esc(q.ownerEmail)}</td>
+      <td class="n">${(q.totals||[]).map(o => (o.y ? o.y + ' năm: ' : '') + fmt(o.total)).join('<br>')}</td>
+      <td style="text-align:right;white-space:nowrap"><button class="btn ghost" data-open="${i}">Mở lại</button>${ROLE === 'admin' || q.owner === ME ? ` <button class="btn ghost" data-del="${i}">Xóa</button>` : ''}</td></tr>`).join('')
+      : `<tr><td colspan="6" class="empty">${histCache.length ? 'Không có báo giá nào khớp bộ lọc.' : 'Chưa có báo giá nào được lưu.'}</td></tr>`;
+  }
+}
+$('histUser').addEventListener('change', renderHist);
+$('histSearch').addEventListener('input', renderHist);
 $('histBody').addEventListener('click', async e => {
   const o = e.target.closest('[data-open]'), d = e.target.closest('[data-del]');
   if (o) {
