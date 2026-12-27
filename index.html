@@ -353,18 +353,27 @@ const ACC = {
   ent: {label:'Enterprise', users:3, addUser:2550000, addBranch:2950000, mods:FEAT_ENT, legend:FEAT_LEGEND.ent, price:6950000},
   entplus: {label:'Enterprise Plus', users:3, addUser:2550000, addBranch:2950000, mods:FEAT_ENTPLUS, legend:FEAT_LEGEND.ent, price:8150000}
 };
+/* Phần mềm kế toán LẺ (không kèm hóa đơn) – giá theo MISA Store Support, mục Kế toán (T12/2026). Phần mềm đi kèm khi chọn gói lẻ đều tính phí duy trì/khởi tạo. */
+const soloMods = m => m.replace('; Xử lý hóa đơn đầu vào', '').replace('; Phát hành hóa đơn điện tử', '');
+const ACC_SOLO = {
+  std: {label:'Standard', users:3, addUser:1350000, addBranch:1950000, mods:soloMods(FEAT_STD), legend:null, price:4050000},
+  pro: {label:'Professional', users:3, addUser:1750000, addBranch:2450000, mods:soloMods(FEAT_PRO), legend:FEAT_LEGEND.pro, price:5250000},
+  ent: {label:'Enterprise', users:3, addUser:2150000, addBranch:2950000, mods:soloMods(FEAT_ENT), legend:FEAT_LEGEND.ent, price:6450000}
+};
+const accP = () => S.acc.solo ? (ACC_SOLO[S.acc.plan] || ACC_SOLO.std) : ACC[S.acc.plan];
+const accBundle = () => S.acc.on && (S.acc.terms||[]).length > 0 && !S.acc.solo; // có bộ giải pháp kế toán → được miễn phí duy trì/khởi tạo phần mềm đi kèm
 /* Giá theo MISA Store: năm đầu nguyên giá, giảm 10% phí duy trì từ năm thứ 2 khi trả trước nhiều năm */
 const ACC_YEARS = [2,3,5,7];
 const ACC_YEAR_DISC = 10;
 const ACC_MAX_YEARS = 20;
 const accTerm = (P, y) => { y = Math.min(ACC_MAX_YEARS, Math.max(1, Math.round(+y || 1))); return {y, p:P.price*y, d:Math.round(P.price*(y-1)*ACC_YEAR_DISC/100)}; };
-Object.values(ACC).forEach(P => P.terms = ACC_YEARS.map(y => accTerm(P, y)));
+[...Object.values(ACC), ...Object.values(ACC_SOLO)].forEach(P => P.terms = ACC_YEARS.map(y => accTerm(P, y)));
 /* quà tặng kèm PMKT: số hóa đơn theo số năm + số tháng tặng thêm */
 /* số tháng tặng thêm: nhập riêng cho từng gói năm; để trống thì lấy số mặc định chung */
 const giftOf = y => { const v = (S.acc.gift || {})[y]; return Math.max(0, Math.round(+(v === undefined || v === '' ? S.giftMonths : v) || 0)); };
 const giftsFor = y => {
   const n = (ACC_INV_PER_YEAR * y).toLocaleString('vi-VN'), m = giftOf(y), on = id => !!S.promos[id];
-  return [on('pin') && `Tặng ${y} năm xử lý hóa đơn đầu vào và ${n} số hóa đơn`, on('pout') && `Tặng ${n} hóa đơn đầu ra trong ${y} năm`,
+  return [!S.acc.solo && on('pin') && `Tặng ${y} năm xử lý hóa đơn đầu vào và ${n} số hóa đơn`, !S.acc.solo && on('pout') && `Tặng ${n} hóa đơn đầu ra trong ${y} năm`,
     m && `Tặng ${m} tháng sử dụng phần mềm kế toán`,
     ...['p3','p4','p6'].map(id => on(id) && PROMOS.find(x => x.id === id).t)].filter(Boolean);
 };
@@ -548,9 +557,9 @@ function model(){
   const groups = [], accOpts = []; let featRow = null;
   const terms = [...new Set((S.acc.terms||[]).map(Number))].filter(Boolean).sort((a,b) => a-b);
   if (S.acc.on && terms.length) {
-    const P = ACC[S.acc.plan], au = +S.acc.addUsers || 0;
+    const P = accP(), au = +S.acc.addUsers || 0;
     featRow = {feat:true, name:`Phần mềm AMIS kế toán - Gói AMIS ${P.label.toUpperCase()} - ${String(P.users).padStart(2,'0')} người dùng - ${fmt(P.price)}/Năm/${String(P.users).padStart(2,'0')} người dùng`,
-      blue:[`- Mua thêm 01 người dùng giá ${fmt(P.addUser)}/Gói/Năm`, ...(P.addBranch ? [`- Mua thêm 01 chi nhánh giá ${fmt(P.addBranch)} VNĐ/Gói/Năm`] : [])], sub:[P.mods, ...FEAT_SUITE], unit:'', qty:'', price:0, disc:'', net:0, avg:null};
+      blue:[`- Mua thêm 01 người dùng giá ${fmt(P.addUser)}/Gói/Năm`, ...(P.addBranch ? [`- Mua thêm 01 chi nhánh giá ${fmt(P.addBranch)} VNĐ/Gói/Năm`] : [])], sub:[P.mods, ...(S.acc.solo ? FEAT_SUITE.slice(0, 1) : FEAT_SUITE)], unit:'', qty:'', price:0, disc:'', net:0, avg:null};
     terms.forEach(y => {
       const t = accTerm(P, y), c = accNet(t, accPct(y));
       const rows = [{name:`Gói ${P.label} thời hạn ${t.y} năm`,
@@ -558,14 +567,14 @@ function model(){
       if (au > 0) { const pr = P.addUser * t.y; rows.push({name:`Mua thêm ${au} người dùng (${fmt(P.addUser)}/người dùng/năm × ${t.y} năm)`, sub:[], unit:'Người dùng', qty:au, price:pr, disc:'-', net:pr*au, avg:pr*au/(t.y*12)}); }
       accOpts.push({y:t.y, rows, net:rows.reduce((a,r) => a + r.net, 0)});
     });
-    groups.push({title:'PHẦN MỀM KẾ TOÁN MISA AMIS' + (terms.length > 1 ? ' – QUÝ KHÁCH LỰA CHỌN 1 TRONG CÁC PHƯƠNG ÁN' : ''), rows:[featRow, ...accOpts.flatMap(o => o.rows)]});
+    groups.push({title:'PHẦN MỀM KẾ TOÁN MISA AMIS' + (S.acc.solo ? ' (GÓI LẺ)' : '') + (terms.length > 1 ? ' – QUÝ KHÁCH LỰA CHỌN 1 TRONG CÁC PHƯƠNG ÁN' : ''), rows:[featRow, ...accOpts.flatMap(o => o.rows)]});
   }
   let multiOpt = false;
   const buildProd = (p, st, ix) => {
     const o = p.options[ix] || p.options[0], q = Math.max(1, +st.q || 1);
     if (p.kind === 'xlhd') {
       const rows = [];
-      if ((st.mode || 'fee') === 'fee') {
+      if (S.acc.solo || (st.mode || 'fee') === 'fee') {
         const y = Math.max(1, +st.years || 1), pct = st.ws ? XLHD_WS_PCT : XLHD_YEAR_PCT(y);
         const lab = pct ? (st.ws ? `Giảm ${pct}% (hội thảo)` : `Giảm ${pct}%`) : '-';
         const price = XLHD_FEE * y + o.p * q; // phí duy trì n năm + gói hóa đơn, gộp 1 dòng
@@ -574,7 +583,7 @@ function model(){
         const pct = [15, 20].includes(+st.accpct) ? +st.accpct : 0;
         rows.push({name:o.n, sub:[], unit:p.unit, qty:q, price:o.p, disc:pct ? `Giảm ${pct}%` : '-', net:Math.round(o.p*q*(100-pct)/100), avg:null});
       }
-      groups.push({title:p.name.toUpperCase() + ((st.mode || 'fee') !== 'fee' ? ' (Miễn phí duy trì theo số năm phần mềm kế toán)' : ''), rows});
+      groups.push({title:p.name.toUpperCase() + (!S.acc.solo && (st.mode || 'fee') !== 'fee' ? ' (Miễn phí duy trì theo số năm phần mềm kế toán)' : ''), rows});
       return;
     }
     if (p.kind === 'bank') {
@@ -599,7 +608,7 @@ function model(){
       return;
     }
     if (p.kind === 'mtt') {
-      const withAcc = st.free === undefined ? (S.acc.on && (S.acc.terms||[]).length > 0) : !!st.free; // true = miễn phí khởi tạo
+      const withAcc = S.acc.solo ? false : st.free === undefined ? accBundle() : !!st.free; // true = miễn phí khởi tạo
       const mttOpts = MTT_PCT_OPTS(o.num);
       const pct = withAcc ? mttFreePct(st) : (mttOpts.includes(+st.pct) ? +st.pct : MTT_PCT(o.num));
       const price = o.p + MTT_SETUP_FEE; // giá gốc đã gồm phí khởi tạo
@@ -611,8 +620,8 @@ function model(){
       return;
     }
     if (p.kind === 'inv') {
-      const withAcc = S.acc.on && (S.acc.terms||[]).length > 0;
-      const subFee = (st.mode || (withAcc ? 'nofee' : 'fee')) === 'fee';
+      const withAcc = accBundle();
+      const subFee = S.acc.solo || (st.mode || (withAcc ? 'nofee' : 'fee')) === 'fee';
       const autoGift = withAcc ? Math.min(o.num, INV_GIFT_MAX) * q : 0;
       const gift = o.num > INV_GIFT_MAX && st.giftNum !== undefined && st.giftNum !== '' ? Math.max(0, Math.round(+st.giftNum || 0)) : autoGift; // gói trên 10.000 số: nhân viên tự nhập số tặng thêm
       const pct = INV_PCT(o.num), off = Math.round(o.p * (100 - pct) / 100);
@@ -662,9 +671,11 @@ function model(){
 
 /* ---------- giao diện chọn gói ---------- */
 function renderForm(){
-  const a = S.acc, P = ACC[a.plan];
+  const a = S.acc, P = accP();
   let h = `<div class="prod ${a.on?'on':''}"><label class="hd"><input type="checkbox" data-acc="on" ${a.on?'checked':''}><span>Phần mềm kế toán AMIS</span></label>
-    <div class="body"><div class="seg" role="group" aria-label="Gói">${Object.entries(ACC).map(([k,v]) => `<button type="button" data-plan="${k}" class="${a.plan===k?'sel':''}">${v.label}</button>`).join('')}</div>
+    <div class="body"><div class="seg" role="group" aria-label="Loại gói"><button type="button" data-solo="0" class="${a.solo?'':'sel'}">Bộ giải pháp (kèm hóa đơn)</button><button type="button" data-solo="1" class="${a.solo?'sel':''}">Phần mềm kế toán lẻ</button></div>
+    ${a.solo ? '<div class="pline">Gói lẻ: chỉ phần mềm kế toán, không kèm hóa đơn. Các phần mềm đi kèm đều tính phí duy trì / phí khởi tạo.</div>' : ''}
+    <div class="seg" role="group" aria-label="Gói" style="margin-top:8px">${Object.entries(a.solo ? ACC_SOLO : ACC).map(([k,v]) => `<button type="button" data-plan="${k}" class="${a.plan===k?'sel':''}">${v.label}</button>`).join('')}</div>
     <label class="f">Thời hạn (chọn được nhiều phương án)</label><div class="seg" role="group" aria-label="Thời hạn">${[...new Set([...ACC_YEARS, ...a.terms])].sort((x,y) => x-y).map(y => { const t = accTerm(P, y); return `<button type="button" data-term="${y}" aria-pressed="${a.terms.includes(y)}" class="${a.terms.includes(y)?'sel':''}">${y} năm<small class="pr">${fmt(accNet(t, accPct(y)).net)}</small></button>`; }).join('')}</div>
     <label class="f" for="termIn">Thêm số năm khác (1–${ACC_MAX_YEARS})</label>
     <div class="row2" style="grid-template-columns:minmax(0,1fr) auto"><input id="termIn" type="number" min="1" max="${ACC_MAX_YEARS}" step="1" inputmode="numeric" placeholder="VD: 4"><button type="button" class="btn ghost" id="addTerm">Thêm</button></div>
@@ -674,12 +685,12 @@ function renderForm(){
       + `<div class="row2" style="grid-template-columns:auto minmax(0,1fr);align-items:center;margin-top:6px"><label class="f" style="margin:0" for="accPct_${y}">Gói ${y} năm giảm thêm</label><select id="accPct_${y}" data-accpct="${y}">${ACC_CODE_OPTS.map(v => `<option value="${v}" ${pc === v ? 'selected' : ''}>${v ? v + '%' : 'Không'}</option>`).join('')}</select></div>`
       + `<div class="row2" style="grid-template-columns:auto minmax(0,1fr);align-items:center;margin-top:6px"><label class="f" style="margin:0" for="accGift_${y}">Gói ${y} năm tặng thêm (tháng)</label><input id="accGift_${y}" type="number" min="0" max="36" step="1" inputmode="numeric" placeholder="${S.giftMonths || 0}" value="${(a.gift || {})[y] ?? ''}" data-accgift="${y}"></div>`; }).join('<hr>') : 'Chưa chọn thời hạn nào'}</div>
     <label class="f" for="addUsers">Mua thêm người dùng (${fmt(P.addUser)}/người/năm)</label><input id="addUsers" type="number" min="0" value="${a.addUsers||0}" data-acc="addUsers">
-    <label class="f">Ưu đãi hóa đơn kèm phần mềm kế toán (tick để hiển thị trên báo giá)</label>
-    <label class="promo"><input type="checkbox" data-promo="pin" ${S.promos.pin?'checked':''}><span>Hiển thị: Tặng xử lý hóa đơn đầu vào (${ACC_INV_PER_YEAR} số/năm)</span></label>
-    <label class="promo"><input type="checkbox" data-promo="pout" ${S.promos.pout?'checked':''}><span>Hiển thị: Tặng hóa đơn đầu ra (${ACC_INV_PER_YEAR} số/năm)</span></label></div></div>`;
-  const xlhdExtra = (st, ix) => { const fee = (st.mode || 'fee') === 'fee', y = +st.years || 1;
-    return `<div class="seg" role="group" aria-label="Cách báo giá" style="margin-top:8px">
-      <button type="button" data-xmode="fee" data-o="${ix}" class="${fee?'sel':''}">Có phí duy trì</button><button type="button" data-xmode="nofee" data-o="${ix}" class="${fee?'':'sel'}">Không phí duy trì</button></div>` +
+    ${a.solo ? '' : '<label class="f">Ưu đãi hóa đơn kèm phần mềm kế toán (tick để hiển thị trên báo giá)</label>'}
+    ${a.solo ? '' : `<label class="promo"><input type="checkbox" data-promo="pin" ${S.promos.pin?'checked':''}><span>Hiển thị: Tặng xử lý hóa đơn đầu vào (${ACC_INV_PER_YEAR} số/năm)</span></label>
+    <label class="promo"><input type="checkbox" data-promo="pout" ${S.promos.pout?'checked':''}><span>Hiển thị: Tặng hóa đơn đầu ra (${ACC_INV_PER_YEAR} số/năm)</span></label>`}</div></div>`;
+  const xlhdExtra = (st, ix) => { const fee = S.acc.solo || (st.mode || 'fee') === 'fee', y = +st.years || 1;
+    return (S.acc.solo ? '<div class="pline">Phần mềm kế toán lẻ: bắt buộc có phí duy trì</div>' : `<div class="seg" role="group" aria-label="Cách báo giá" style="margin-top:8px">
+      <button type="button" data-xmode="fee" data-o="${ix}" class="${fee?'sel':''}">Có phí duy trì</button><button type="button" data-xmode="nofee" data-o="${ix}" class="${fee?'':'sel'}">Không phí duy trì</button></div>`) +
       (fee ? `<label class="f" for="xlhdYears_${ix}">Số năm duy trì (${fmt(XLHD_FEE)}/năm)</label>
       <select id="xlhdYears_${ix}" data-p="xlhd" data-o="${ix}" data-f="years">${[1,2,3,4,5,6,7,8,9,10].map(n => `<option value="${n}" ${y==n?'selected':''}>${n} năm${XLHD_YEAR_PCT(n)?` – giảm ${XLHD_YEAR_PCT(n)}%`:''}</option>`).join('')}</select>
       <label class="promo"><input type="checkbox" data-p="xlhd" data-o="${ix}" data-f="ws" ${st.ws?'checked':''}><span><b>Chương trình hội thảo giảm ${XLHD_WS_PCT}%</b> (thay cho mức giảm theo năm)</span></label>`
@@ -696,18 +707,18 @@ function renderForm(){
     return `<div class="pline">${pct ? `Giảm ${pct}% (gói ${o.y} năm): ${fmt(o.p)} → <b>${fmt(Math.round(o.p*(100-pct)/100))}</b>` : `Gói ${o.y} năm: không giảm`}</div>
     <label class="f" for="gift_${p.id}_${ix}">Tặng thêm tháng</label><select id="gift_${p.id}_${ix}" data-p="${p.id}" data-o="${ix}" data-f="gift">${CKS_GIFTS.map(g => `<option value="${g}" ${(+st.gift||0)===g?'selected':''}>${g ? `Tặng ${g} tháng` : 'Không tặng'}</option>`).join('')}</select>`; };
   const invExtra = (p, st, ix) => { const o = p.options[ix] || p.options[0];
-    const withAcc = S.acc.on && (S.acc.terms||[]).length > 0, fee = (st.mode || (withAcc ? 'nofee' : 'fee')) === 'fee', y = +st.years || 1;
-    return `<div class="seg" role="group" aria-label="Cách báo giá" style="margin-top:8px">
-      <button type="button" data-imode="fee" data-o="${ix}" class="${fee?'sel':''}">Có phí thuê bao</button><button type="button" data-imode="nofee" data-o="${ix}" class="${fee?'':'sel'}">Không phí thuê bao</button></div>` +
+    const withAcc = accBundle(), fee = S.acc.solo || (st.mode || (withAcc ? 'nofee' : 'fee')) === 'fee', y = +st.years || 1;
+    return (S.acc.solo ? '<div class="pline">Phần mềm kế toán lẻ: bắt buộc có phí thuê bao</div>' : `<div class="seg" role="group" aria-label="Cách báo giá" style="margin-top:8px">
+      <button type="button" data-imode="fee" data-o="${ix}" class="${fee?'sel':''}">Có phí thuê bao</button><button type="button" data-imode="nofee" data-o="${ix}" class="${fee?'':'sel'}">Không phí thuê bao</button></div>`) +
       (fee ? `<label class="f" for="invYears_${ix}">Số năm thuê bao (${fmt(INV_SUB_FEE)}/năm)</label>
       <select id="invYears_${ix}" data-p="hddt" data-o="${ix}" data-f="years">${[1,2,3,4,5,6,7,8,9,10].map(n => `<option value="${n}" ${y==n?'selected':''}>${n} năm${INV_YEAR_PCT(n)?` – giảm ${INV_YEAR_PCT(n)}% phí thuê bao`:''}</option>`).join('')}</select>` : '') +
       (INV_PCT(o.num) ? `<div class="pline">Gói từ 10.000 số: giảm ${INV_PCT(o.num)}% theo chính sách (tính trên giá gói)</div>` : '') +
       (o.num > INV_GIFT_MAX ? `<label class="f" for="invGift_${ix}">Tặng thêm số hóa đơn (gói trên ${INV_GIFT_MAX.toLocaleString('vi-VN')} số – nhân viên tự nhập)</label><input id="invGift_${ix}" type="number" min="0" step="1" inputmode="numeric" placeholder="${withAcc ? INV_GIFT_MAX : 0}" value="${st.giftNum ?? ''}" data-p="hddt" data-o="${ix}" data-f="giftNum">` : ''); };
   const mttGiftIn = (st, ix) => `<label class="f" for="mttGift_${ix}">Tặng thêm số hóa đơn (gói trên ${MTT_GIFT_FROM.toLocaleString('vi-VN')} số – nhân viên tự nhập)</label><input id="mttGift_${ix}" type="number" min="0" step="1" inputmode="numeric" placeholder="0" value="${st.giftNum ?? ''}" data-p="hdmtt" data-o="${ix}" data-f="giftNum">`;
   const mttExtra = (p, st, ix) => { const o = p.options[ix] || p.options[0];
-    const withAcc = st.free === undefined ? (S.acc.on && (S.acc.terms||[]).length > 0) : !!st.free;
+    const withAcc = S.acc.solo ? false : st.free === undefined ? accBundle() : !!st.free;
     const gift = o.num > MTT_GIFT_FROM ? mttGiftIn(st, ix) : '';
-    const feeSel = `<label class="f" for="mttFee_${ix}">Phí khởi tạo ${fmt(MTT_SETUP_FEE)}</label><select id="mttFee_${ix}" data-p="hdmtt" data-o="${ix}" data-f="free"><option value="0" ${withAcc ? '' : 'selected'}>Có phí khởi tạo</option><option value="1" ${withAcc ? 'selected' : ''}>Miễn phí khởi tạo (triển khai chung phần mềm kế toán)</option></select>`;
+    const feeSel = `<label class="f" for="mttFee_${ix}">Phí khởi tạo ${fmt(MTT_SETUP_FEE)}</label><select id="mttFee_${ix}" data-p="hdmtt" data-o="${ix}" data-f="free"><option value="0" ${withAcc ? '' : 'selected'}>Có phí khởi tạo</option>${S.acc.solo ? '' : `<option value="1" ${withAcc ? 'selected' : ''}>Miễn phí khởi tạo (triển khai chung phần mềm kế toán)</option>`}</select>`;
     if (withAcc) { const sel = st.mpct === 'c' ? 'c' : mttFreePct(st), custom = sel === 'c' || !MTT_FREE_OPTS.includes(sel);
       return feeSel + `<label class="f" for="mttFreePct_${ix}">Mức giảm giá gói</label><select id="mttFreePct_${ix}" data-p="hdmtt" data-o="${ix}" data-f="mpct">${MTT_FREE_OPTS.map(v => `<option value="${v}" ${!custom && sel === v ? 'selected' : ''}>${v ? 'Giảm ' + v + '%' : 'Không giảm'}</option>`).join('')}<option value="c" ${custom ? 'selected' : ''}>Tự nhập %</option></select>` +
         (custom ? `<label class="f" for="mttFreeCus_${ix}">Phần trăm giảm (nhân viên tự nhập)</label><input id="mttFreeCus_${ix}" type="number" min="0" max="100" step="0.5" inputmode="decimal" placeholder="VD: 25" value="${esc(String(st.mcus ?? (sel === 'c' ? '' : sel)))}" data-p="hdmtt" data-o="${ix}" data-f="mcus">` : '') + gift; }
@@ -778,6 +789,7 @@ const DICT = {
   'Gói':['Package','套餐'], 'Năm':['Year','年'], 'Người dùng':['User','用户'],
   /* ---- tên sản phẩm (tiêu đề nhóm, viết hoa) ---- */
   'PHẦN MỀM KẾ TOÁN MISA AMIS':['MISA AMIS ACCOUNTING SOFTWARE','MISA AMIS 会计软件'],
+  'GÓI LẺ':['STANDALONE PACKAGE','单独套餐'],
   'XỬ LÝ HÓA ĐƠN ĐẦU VÀO – MEINVOICE':['INPUT INVOICE PROCESSING – MEINVOICE','进项发票处理 – MEINVOICE'],
   'PHÁT HÀNH HÓA ĐƠN ĐIỆN TỬ – MEINVOICE':['ELECTRONIC INVOICE ISSUANCE – MEINVOICE','电子发票开具 – MEINVOICE'],
   'HÓA ĐƠN ĐIỆN TỬ KHỞI TẠO TỪ MÁY TÍNH TIỀN':['ELECTRONIC INVOICES GENERATED FROM CASH REGISTERS (POS)','收银机生成电子发票'],
@@ -889,7 +901,7 @@ function trPair(vi){
   /* tiêu đề nhóm: "TÊN SẢN PHẨM (ghi chú)" */
   const g = s.match(/^(.+?) \((.+)\)$/);
   if (g) { const a = trPair(g[1]), b = trPair(g[2]); if (a && b) return [a[0] + ' (' + b[0] + ')', a[1] + '（' + b[1] + '）']; }
-  const h = s.match(/^(PHẦN MỀM KẾ TOÁN MISA AMIS)( – QUÝ KHÁCH LỰA CHỌN 1 TRONG CÁC PHƯƠNG ÁN)$/);
+  const h = s.match(/^(PHẦN MỀM KẾ TOÁN MISA AMIS(?: \(GÓI LẺ\))?)( – QUÝ KHÁCH LỰA CHỌN 1 TRONG CÁC PHƯƠNG ÁN)$/);
   if (h) { const a = trPair(h[1]), b = trPair(h[2]); if (a && b) return [a[0] + b[0], a[1] + b[1]]; }
   /* "Tặng ..." có tiền tố cụm "Cộng – ...": nhãn phương án */
   return null;
@@ -977,7 +989,7 @@ function tmodel(){
   const tier = {starter:-1, std:0, pro:1, ent:2, entplus:3}[S.acc.plan] || 0;
   m.groups = m.groups.map(g => ({title:bi(g.title, L), rows:g.rows.map(r => {
     if (r.feat) return Object.assign({}, r, {name:bi(r.name, L), blue:r.blue.map(x => bi(x, L)),
-      subT:[featModsT(tier, L), ...FEAT_SUITE.map(x => trOne(x, L) || x)].map(x => x)});
+      subT:[S.acc.solo ? featModsT(tier, L).replace('; Input invoice processing', '').replace('; Electronic invoice issuance', '').replace('；进项发票处理', '').replace('；电子发票开具', '') : featModsT(tier, L), ...(S.acc.solo ? FEAT_SUITE.slice(0, 1) : FEAT_SUITE).map(x => trOne(x, L) || x)].map(x => x)});
     return Object.assign({}, r, {name:bi(r.name, L), sub:r.sub.map(x => bi(x, L)), unit:bi(r.unit, L), disc:biDisc(r.disc, L)});
   })}));
   m.totals = m.totals.map(o => Object.assign({}, o, {label:o.label ? bi(o.label, L) : o.label, words:o.blank ? o.words : o.words + '\n' + (L === 'en' ? numToEn(o.total) : numToZh(o.total))}));
@@ -1072,6 +1084,7 @@ document.addEventListener('change', e => {
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.plan) { S.acc.plan = b.dataset.plan; renderForm(); refresh(); }
+  if (b.dataset.solo) { S.acc.solo = b.dataset.solo === '1'; if (S.acc.solo && !ACC_SOLO[S.acc.plan]) S.acc.plan = S.acc.plan === 'entplus' ? 'ent' : 'std'; renderForm(); refresh(); }
   if (b.dataset.term) { const y = +b.dataset.term, i = S.acc.terms.indexOf(y); if (i >= 0) S.acc.terms.splice(i, 1); else S.acc.terms.push(y); renderForm(); refresh(); }
   if (b.id === 'addTerm') addTerm();
   if (b.dataset.mdel) { const [pid, ix] = b.dataset.mdel.split(':'); S.prods[pid].more = (S.prods[pid].more || []).filter(i => i !== +ix); renderForm(); refresh(); }
@@ -1082,7 +1095,7 @@ document.addEventListener('click', e => {
 
 function addTerm(){
   const el = $('termIn'); if (!el || !el.value) return;
-  const y = accTerm(ACC[S.acc.plan], el.value).y;
+  const y = accTerm(accP(), el.value).y;
   if (!S.acc.terms.includes(y)) S.acc.terms.push(y);
   renderForm(); refresh();
 }
@@ -1166,7 +1179,7 @@ function contractModel(){
       const lbl = r.prodId ? (CT_LABEL[r.prodId] || r.prodName) : '';
       let lines = [lbl ? lbl + ': ' + r.name : r.name];
       if (isAcc && ri === 0 && S.acc.on) {
-        const P = ACC[S.acc.plan], src = String(P.mods || '').replace(/\*\*|~~|\^\^/g, '').replace(/^•\s*Phần mềm bao gồm nghiệp vụ:\s*/, '').replace(/(\s+trên mọi thiết bị|\.\s*Toàn bộ dữ liệu)[\s\S]*$/, '');
+        const P = accP(), src = String(P.mods || '').replace(/\*\*|~~|\^\^/g, '').replace(/^•\s*Phần mềm bao gồm nghiệp vụ:\s*/, '').replace(/(\s+trên mọi thiết bị|\.\s*Toàn bộ dữ liệu)[\s\S]*$/, '');
         const mods = []; let cur = '', depth = 0;
         for (const ch of src) { if (ch === '(') depth++; if (ch === ')') depth--; if (ch === ';' && !depth) { mods.push(cur.trim()); cur = ''; } else cur += ch; }
         if (cur.trim()) mods.push(cur.trim());
