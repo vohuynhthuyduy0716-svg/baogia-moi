@@ -1647,22 +1647,197 @@ function copyForSheets(html){ // cách dự phòng: sao chép rồi dán Ctrl+V
   document.addEventListener('copy', onCopy); try { document.execCommand('copy'); } catch (err) {} document.removeEventListener('copy', onCopy);
   return ok;
 }
-async function makeSheet(html, name){ // tạo Google Sheets bằng Sheets API rồi dán bảng HTML (giữ màu, đậm, khung)
+/* Bộ chuyển đổi nhỏ giống SpreadsheetApp → gom thành lệnh Google Sheets API (để dựng file y như script cũ) */
+function gsKit(sid){
+  const req = [], hex = c => { const h = c.replace('#', ''); return { red: parseInt(h.slice(0, 2), 16) / 255, green: parseInt(h.slice(2, 4), 16) / 255, blue: parseInt(h.slice(4, 6), 16) / 255 }; };
+  const grid = (r, c, nr = 1, nc = 1) => ({ sheetId: sid, startRowIndex: r - 1, endRowIndex: r - 1 + nr, startColumnIndex: c - 1, endColumnIndex: c - 1 + nc });
+  const val = v => typeof v === 'number' ? { numberValue: v } : /^=/.test(String(v)) ? { formulaValue: String(v) } : { stringValue: String(v ?? '') };
+  const put = (R, f, fields) => req.push({ repeatCell: { range: R, cell: { userEnteredFormat: f }, fields: 'userEnteredFormat(' + fields + ')' } });
+  const VA = { middle: 'MIDDLE', top: 'TOP', bottom: 'BOTTOM' };
+  const rg = (r, c, nr = 1, nc = 1) => { const R = grid(r, c, nr, nc), o = {
+    merge() { req.push({ mergeCells: { range: R, mergeType: 'MERGE_ALL' } }); return o; },
+    setValue(v) { req.push({ updateCells: { range: grid(r, c), rows: [{ values: [{ userEnteredValue: val(v) }] }], fields: 'userEnteredValue' } }); return o; },
+    setValues(a) { req.push({ updateCells: { range: grid(r, c, a.length, a[0].length), rows: a.map(row => ({ values: row.map(v => ({ userEnteredValue: val(v) })) })), fields: 'userEnteredValue' } }); return o; },
+    setRichTextValue(t) { req.push({ updateCells: { range: grid(r, c), rows: [{ values: [{ userEnteredValue: { stringValue: t.text }, textFormatRuns: t.runs }] }], fields: 'userEnteredValue,textFormatRuns' } }); return o; },
+    setFontWeight(w) { put(R, { textFormat: { bold: w === 'bold' } }, 'textFormat.bold'); return o; },
+    setFontStyle(s) { put(R, { textFormat: { italic: s === 'italic' } }, 'textFormat.italic'); return o; },
+    setFontColor(cl) { put(R, { textFormat: { foregroundColor: hex(cl) } }, 'textFormat.foregroundColor'); return o; },
+    setFontSize(n) { put(R, { textFormat: { fontSize: n } }, 'textFormat.fontSize'); return o; },
+    setFontFamily(f) { put(R, { textFormat: { fontFamily: f } }, 'textFormat.fontFamily'); return o; },
+    setHorizontalAlignment(a) { put(R, { horizontalAlignment: a.toUpperCase() }, 'horizontalAlignment'); return o; },
+    setVerticalAlignment(a) { put(R, { verticalAlignment: VA[a] }, 'verticalAlignment'); return o; },
+    setWrap(b) { put(R, { wrapStrategy: b ? 'WRAP' : 'OVERFLOW_CELL' }, 'wrapStrategy'); return o; },
+    setBackground(cl) { put(R, { backgroundColor: hex(cl) }, 'backgroundColor'); return o; },
+    setNumberFormat(pt) { put(R, { numberFormat: pt === '@' ? { type: 'TEXT', pattern: '@' } : { type: 'NUMBER', pattern: pt } }, 'numberFormat'); return o; },
+    setBorder(a, b, cc, d, e, f, cl) { const B = { style: 'SOLID', color: hex(cl) }; req.push({ updateBorders: { range: R, top: B, bottom: B, left: B, right: B, innerHorizontal: B, innerVertical: B } }); return o; }
+  }; return o; };
+  const dim = (d, i, px) => req.push({ updateDimensionProperties: { range: { sheetId: sid, dimension: d, startIndex: i - 1, endIndex: i }, properties: { pixelSize: Math.round(px) }, fields: 'pixelSize' } });
+  const sh = {
+    getRange(a, b, c, d) { if (typeof a === 'string') { const m = a.match(/([A-Z])(\d+):([A-Z])(\d+)/), col = x => x.charCodeAt(0) - 64; return rg(+m[2], col(m[1]), m[4] - m[2] + 1, col(m[3]) - col(m[1]) + 1); } return rg(a, b, c, d); },
+    setColumnWidth: (i, w) => dim('COLUMNS', i, w), setRowHeight: (i, h) => dim('ROWS', i, h)
+  };
+  const RT = {
+    newTextStyle() { const st = {}, b = { setBold(x) { st.bold = !!x; return b; }, setItalic(x) { st.italic = !!x; return b; }, setForegroundColor(cl) { st.foregroundColor = hex(cl); return b; }, build: () => st }; return b; },
+    newRichTextValue() { let text = ''; const marks = [], b = { setText(t) { text = String(t); return b; }, setTextStyle(s, e, st) { marks.push([s, e, st]); return b; },
+      build() { const per = Array.from({ length: text.length }, () => ({})); marks.forEach(([s, e, st]) => { for (let k = Math.max(0, s); k < Math.min(e, text.length); k++) Object.assign(per[k], st); });
+        const runs = []; let last = null; per.forEach((f, k) => { const key = JSON.stringify(f); if (key !== last) { runs.push({ startIndex: k, format: f }); last = key; } });
+        return { text, runs }; } }; return b; }
+  };
+  return { req, sh, RT };
+}
+/* Dựng báo giá theo đúng mẫu của script cũ "Soạn báo giá MISA AMIS" */
+function quoteSheetRequests(m, sid){
+  const { req, sh, RT } = gsKit(sid);
+  const FONT = 'Times New Roman', BLUE = '#0b5cd5', DARK = '#0b2e8a', RED = '#d4202a', GROUP_BG = '#dfe9fb', SUM_BG = '#fff4d6';
+  const Lb = m.lbl || {}, LG = Lb.L || '', T = (k, d) => Lb[k] || d, clean = x => String(x ?? '').replace(/\*\*|~~|\^\^/g, '');
+  const widths = [45, 420, 70, 45, 115, 110, 125, 105];
+  widths.forEach((w, i) => sh.setColumnWidth(i + 1, w));
+  sh.getRange('A1:H400').setFontFamily(FONT).setFontSize(12).setVerticalAlignment('middle').setWrap(true);
+  let r = 1;
+  const full = (text, opt) => { opt = opt || {};
+    const g = sh.getRange(r, 1, 1, 8).merge().setValue(text);
+    if (opt.bold) g.setFontWeight('bold'); if (opt.italic) g.setFontStyle('italic'); if (opt.color) g.setFontColor(opt.color);
+    if (opt.size) g.setFontSize(opt.size); if (opt.align) g.setHorizontalAlignment(opt.align); if (opt.bg) g.setBackground(opt.bg);
+    let hh = opt.h || 0;
+    if (LG) { const est = 6 + String(text).split('\n').reduce((a, x) => a + Math.max(1, Math.ceil(x.length / 100)) * 19, 0); if (est > hh) hh = est; }
+    if (hh) sh.setRowHeight(r, hh); r++; return g; };
+  const money = '#,##0';
+  // Logo: ảnh lấy từ trang web (Sheets API không nhúng được ảnh base64)
+  sh.setRowHeight(r, 56);
+  const LG_URL = 'https://vohuynhthuyduy0716-svg.github.io/baogia-moi/';
+  sh.getRange(r, 2).setValue(`=IMAGE("${LG_URL}logo-misa.png",4,50,117)`).setHorizontalAlignment('left');
+  sh.getRange(r, 7, 1, 2).merge().setValue(`=IMAGE("${LG_URL}logo-amis.png",4,44,139)`).setHorizontalAlignment('right');
+  r++;
+  full(T('title', 'ĐƠN ĐẶT HÀNG'), { bold: true, size: 20, align: 'center', color: DARK, h: 34 });
+  full(T('subtitle', 'PHẦN MỀM QUẢN TRỊ DOANH NGHIỆP HỢP NHẤT MISA AMIS'), { bold: true, size: 14, align: 'center', color: DARK });
+  full(String(T('deadline', 'HẠN ƯU ĐÃI CHƯƠNG TRÌNH CÓ HẠN')).split('\n').map(x => x + ' ' + (m.deadline || '')).join('\n'), { bold: true, italic: true, align: 'center', color: RED });
+  r++;
+  full(T('secI', 'I. Thông tin cấp thuê bao và hóa đơn'), { bold: true });
+  const lab1 = T('nameI', 'Tên đơn vị: '), nm = m.company || '';
+  sh.getRange(r, 1, 1, 5).merge().setRichTextValue(RT.newRichTextValue().setText(lab1 + nm).setTextStyle(lab1.length, lab1.length + nm.length, RT.newTextStyle().setBold(true).build()).build())
+    .setHorizontalAlignment('left').setVerticalAlignment('middle').setWrap(true);
+  if (nm.length > 60) sh.setRowHeight(r, 20 * Math.ceil((nm.length + lab1.length) / 60));
+  sh.getRange(r, 6).setValue(T('mstI', 'Mã số thuế:')).setHorizontalAlignment('left').setVerticalAlignment('middle');
+  sh.getRange(r, 7, 1, 2).merge().setNumberFormat('@').setValue(m.mst || '').setFontWeight('bold').setHorizontalAlignment('left').setVerticalAlignment('middle');
+  r++;
+  const lab2 = T('addrI', 'Địa chỉ: '), ad = m.addr || '';
+  sh.getRange(r, 1, 1, 8).merge().setValue(lab2 + ad).setHorizontalAlignment('left').setVerticalAlignment('middle').setWrap(true);
+  if (ad.length > 100) sh.setRowHeight(r, 20 * Math.ceil((ad.length + lab2.length) / 100));
+  r += 2;
+  full(T('secII', 'II. Đăng ký gói sản phẩm/dịch vụ'), { bold: true });
+  full(T('intro', 'Công ty Cổ phần MISA xin gửi tới Quý khách hàng Đơn hàng triển khai nền tảng phần mềm quản trị doanh nghiệp MISA AMIS như sau:'), { h: 36 });
+  const tableTop = r;
+  sh.getRange(r, 1, 1, 8).setValues([[T('hSTT', 'STT'), T('hPkg', 'Gói sản phẩm/Dịch vụ'), T('hUnit', 'ĐVT'), T('hQty', 'SL'), T('hPrice', 'Đơn giá (VNĐ)').replace(' (VNĐ)', '\n(VNĐ)'), T('hDisc', 'Ưu đãi'), T('hNet', 'Thành tiền (VNĐ)').replace(' (VNĐ)', '\n(VNĐ)'), T('hAvgS', 'Bình quân tháng\n(VNĐ)')]])
+    .setBackground(BLUE).setFontColor('#ffffff').setFontWeight('bold').setHorizontalAlignment('center');
+  sh.setRowHeight(r, LG ? 64 : 40);
+  r++;
+  m.groups.forEach((g, gi) => {
+    sh.getRange(r, 1).setValue(gi + 1).setHorizontalAlignment('center');
+    sh.getRange(r, 2, 1, 7).merge().setValue(g.title);
+    sh.getRange(r, 1, 1, 8).setBackground(GROUP_BG).setFontWeight('bold').setFontColor(DARK);
+    if (LG) sh.setRowHeight(r, 6 + String(g.title).split('\n').reduce((a, x) => a + Math.max(1, Math.ceil(x.length / 85)) * 19, 0));
+    r++;
+    g.rows.forEach(row => {
+      if (row.feat) {
+        const items = [];
+        [row.name].concat(row.blue || []).forEach(x => String(x).split('\n').forEach(l => items.push({ t: l, head: true })));
+        (row.sub || []).forEach(x => String(x).split('\n').forEach(l => items.push({ t: l })));
+        (row.subT || []).forEach((x, k) => String(x).split('\n').forEach((l, j) => items.push({ t: l, tr: true, sep: !k && !j })));
+        const plain = [], marks = []; let pos = 0;
+        items.forEach(it => { const ln = it.t, start = pos; let bd = false, og = false, gr = false, out = '';
+          ln.split(/(\*\*|~~|\^\^)/).forEach(part => {
+            if (part === '**') bd = !bd; else if (part === '~~') og = !og; else if (part === '^^') gr = !gr;
+            else if (part) {
+              if (bd || og || gr) marks.push([pos + out.length, pos + out.length + part.length, bd, og ? '#d9570b' : gr ? '#168a3c' : null, it.tr]);
+              else if (it.tr) marks.push([pos + out.length, pos + out.length + part.length, false, '#1b3a66', true]);
+              out += part; } });
+          if (it.head) marks.push([start, start + out.length, true, DARK]);
+          plain.push(out); pos += out.length + 1; });
+        const b = RT.newRichTextValue().setText(plain.join('\n'));
+        marks.forEach(mk => { const st = RT.newTextStyle().setBold(!!mk[2]); if (mk[4]) st.setItalic(true); if (mk[3]) st.setForegroundColor(mk[3]); b.setTextStyle(mk[0], mk[1], st.build()); });
+        sh.getRange(r, 2, 1, 7).merge().setRichTextValue(b.build()).setVerticalAlignment('top');
+        sh.getRange(r, 1, 1, 8).setBackground('#cfe2f3');
+        sh.setRowHeight(r, 12 + plain.reduce((a, x) => a + Math.max(1, Math.ceil(x.length / 105)) * 17, 0));
+        r++; return; }
+      const nm0 = clean(row.name), sub = (row.sub || []).map(clean);
+      const desc = sub.length ? nm0 + '\n' + sub.join('\n') : nm0;
+      sh.getRange(r, 1, 1, 8).setValues([['', desc, row.unit, row.qty, Math.round(row.price), row.disc, Math.round(row.net), row.avg ? Math.round(row.avg) : '']]);
+      const rb = RT.newRichTextValue().setText(desc).setTextStyle(0, nm0.split('\n')[0].length, RT.newTextStyle().setBold(true).build());
+      let p0 = nm0.length + 1;
+      sh.setRowHeight(r, Math.max(34, 8 + desc.split('\n').reduce((a, x) => a + Math.max(1, Math.ceil(x.length / (LG ? 52 : 58))) * 17, 0), 8 + String(row.disc || '').split('\n').reduce((a, x) => a + Math.max(1, Math.ceil(x.length / 14)) * 17, 0)));
+      sub.forEach(ln => { // ưu đãi đặc biệt "+ Tặng n tháng / 1 năm chữ ký số": in đậm đỏ (giống script cũ)
+        if (/^\+ Tặng (\d+ tháng|1 năm chữ ký số)/.test(ln)) rb.setTextStyle(p0, p0 + ln.length, RT.newTextStyle().setBold(true).setForegroundColor('#d4202a').build());
+        p0 += ln.length + 1; });
+      sh.getRange(r, 2).setRichTextValue(rb.build()).setVerticalAlignment('middle');
+      sh.getRange(r, 6).setWrap(true).setVerticalAlignment('middle');
+      sh.getRange(r, 3, 1, 2).setHorizontalAlignment('center');
+      sh.getRange(r, 5, 1, 4).setHorizontalAlignment('right');
+      sh.getRange(r, 1, 1, 8).setVerticalAlignment('middle');
+      sh.getRange(r, 6).setFontColor(RED).setFontWeight('bold');
+      sh.getRange(r, 5).setNumberFormat(money);
+      sh.getRange(r, 7, 1, 2).setNumberFormat(money);
+      sh.getRange(r, 7).setFontWeight('bold');
+      r++; });
+  });
+  (m.totals || []).forEach(o => {
+    const suffix = o.label ? ' – ' + String(o.label).replace(/\n/g, ' / ') : '';
+    if (o.extra && !o.blank) {
+      sh.getRange(r, 2, 1, 5).merge().setValue(T('sum', 'Cộng').replace(/\n/g, ' / ') + suffix);
+      sh.getRange(r, 7).setValue(Math.round(o.subtotal)).setNumberFormat(money); r++;
+      sh.getRange(r, 2, 1, 5).merge().setValue(T('extra', 'Giảm thêm').replace(/\n/g, ' / ') + (m.extraPct ? ' ' + m.extraPct + '%' : ''));
+      sh.getRange(r, 7).setValue(-Math.round(o.extra)).setNumberFormat(money); r++; }
+    sh.getRange(r, 2, 1, 5).merge().setValue(T('total', 'TỔNG THANH TOÁN').replace(/\n/g, ' / ') + suffix);
+    if (!o.blank) sh.getRange(r, 7).setValue(Math.round(o.total)).setNumberFormat(money);
+    sh.getRange(r, 1, 1, 8).setBackground(SUM_BG).setFontWeight('bold'); r++;
+    if (!o.blank) { sh.getRange(r, 2, 1, 7).merge().setValue(T('words', 'Số tiền bằng chữ') + ': ' + o.words).setFontStyle('italic');
+      if (LG) sh.setRowHeight(r, 8 + (T('words', '') + ': ' + o.words).split('\n').reduce((a, x) => a + Math.max(1, Math.ceil(x.length / 100)) * 18, 0));
+      r++; }
+  });
+  r--;
+  sh.getRange(tableTop, 1, r - tableTop + 1, 8).setBorder(true, true, true, true, true, true, '#333333');
+  r += 2;
+  if (m.promos && m.promos.length) { full(T('promoHd', 'Chương trình ưu đãi áp dụng'), { bold: true }); m.promos.forEach(p => full('• ' + clean(p))); }
+  if (m.lite && m.lite.length) { full(T('liteHd', 'Bộ AMIS LITE gồm:'), { bold: true }); m.lite.forEach(x => full('• ' + clean(x))); }
+  full(clean(m.noteRed), { bold: true, italic: true, color: RED, h: 40 });
+  r++;
+  full(T('secIII', 'III. Lộ trình triển khai') + ':', { bold: true });
+  full(clean(m.steps[0])); full(clean(m.steps[1]));
+  full(' • ' + T('owner', 'Chủ tài khoản') + ': ' + m.bank.owner);
+  full(' • ' + T('accNo', 'Số tài khoản') + ': ' + m.bank.no);
+  full(' • ' + T('at', 'Mở tại') + ': ' + m.bank.at);
+  full(' • ' + T('amount', 'Số tiền') + ': ' + m.amountText + (m.multi || LG ? '' : ' đ'));
+  full(' • ' + T('transfer', 'Nội dung chuyển khoản') + ': ' + m.transfer, { bold: true });
+  m.steps.slice(2).forEach(x => full(clean(x), { h: 34 }));
+  r++;
+  full(T('secIV', 'IV. Thông tin chung') + ':', { bold: true });
+  m.info.forEach(x => full(clean(x), { h: 34 }));
+  r += 2;
+  sh.getRange(r, 5, 1, 4).merge().setValue(m.dateLine).setFontStyle('italic').setHorizontalAlignment('center');
+  if (LG) sh.setRowHeight(r, 40);
+  r += 2;
+  sh.getRange(r, 1, 1, 3).merge().setValue(T('seller', 'NGƯỜI BÁN HÀNG')).setFontWeight('bold').setHorizontalAlignment('center');
+  sh.getRange(r, 5, 1, 4).merge().setValue(T('cust', 'ĐẠI DIỆN KHÁCH HÀNG')).setFontWeight('bold').setHorizontalAlignment('center');
+  r++;
+  sh.getRange(r, 1, 1, 3).merge().setValue(T('sellerSub', '(Ký và ghi rõ họ tên)')).setFontStyle('italic').setHorizontalAlignment('center');
+  sh.getRange(r, 5, 1, 4).merge().setValue(T('custSub', '(Ký, đóng dấu và ghi rõ họ tên)')).setFontStyle('italic').setHorizontalAlignment('center');
+  r += 4;
+  if (m.seller) sh.getRange(r, 1, 1, 3).merge().setValue(m.seller).setFontWeight('bold').setHorizontalAlignment('center');
+  req.push({ updateSheetProperties: { properties: { sheetId: sid, gridProperties: { hideGridlines: true, rowCount: r + 2, columnCount: 8 } }, fields: 'gridProperties(hideGridlines,rowCount,columnCount)' } });
+  return req;
+}
+async function makeSheet(html, name){ // tạo Google Sheets theo mẫu của script cũ (Sheets API, quyền drive.file)
   const api = async (url, body) => { const r = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + gTok, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (!r.ok) { if (r.status === 401) gTok = null; throw new Error('Google báo lỗi ' + r.status + ': ' + (await r.text()).slice(0, 200)); } return r.json(); };
-  const ss = await api('https://sheets.googleapis.com/v4/spreadsheets', { properties: { title: name, locale: 'vi_VN' }, sheets: [{ properties: { title: 'Báo giá', gridProperties: { columnCount: 8 } } }] });
-  const sid = ss.sheets[0].properties.sheetId, W = [45, 430, 60, 45, 115, 120, 125, 115];
-  await api(`https://sheets.googleapis.com/v4/spreadsheets/${ss.spreadsheetId}:batchUpdate`, { requests: [
-    { pasteData: { coordinate: { sheetId: sid, rowIndex: 0, columnIndex: 0 }, data: html, html: true, type: 'PASTE_NORMAL' } },
-    ...W.map((px, k) => ({ updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: k, endIndex: k + 1 }, properties: { pixelSize: px }, fields: 'pixelSize' } })),
-    { repeatCell: { range: { sheetId: sid, startColumnIndex: 0, endColumnIndex: 8 }, cell: { userEnteredFormat: { wrapStrategy: 'WRAP' } }, fields: 'userEnteredFormat.wrapStrategy' } }
-  ] });
+    if (!r.ok) { if (r.status === 401) gTok = null; throw new Error('Google báo lỗi ' + r.status + ': ' + (await r.text()).slice(0, 300)); } return r.json(); };
+  const ss = await api('https://sheets.googleapis.com/v4/spreadsheets', { properties: { title: name, locale: 'vi_VN', timeZone: 'Asia/Ho_Chi_Minh' }, sheets: [{ properties: { title: 'BÁO GIÁ', gridProperties: { rowCount: 400, columnCount: 8 } } }] });
+  const sid = ss.sheets[0].properties.sheetId;
+  await api(`https://sheets.googleapis.com/v4/spreadsheets/${ss.spreadsheetId}:batchUpdate`, { requests: quoteSheetRequests(tmodel(), sid) });
   return { id: ss.spreadsheetId, webViewLink: ss.spreadsheetUrl };
 }
 $('gs').addEventListener('click', () => {
   const v = validate(model()); if (v) return msg(v, true);
   const html = sheetHtml(), m = model();
-  const name = 'Báo giá - ' + (m.company || 'khách hàng') + ' - ' + new Date().toLocaleDateString('vi-VN');
+  const d0 = new Date(), p2 = x => String(x).padStart(2, '0');
+  const name = 'Báo giá AMIS - ' + (m.company || 'khách hàng') + ' - ' + `${p2(d0.getDate())}/${p2(d0.getMonth() + 1)}/${d0.getFullYear()} ${p2(d0.getHours())}:${p2(d0.getMinutes())}`;
   const fallback = why => { const ok = copyForSheets(html); if (ok) window.open('https://sheets.new', '_blank');
     msg((why ? why + '<br>' : '') + (ok ? 'Đã sao chép báo giá và mở Google Sheets mới: bấm vào ô A1 rồi nhấn <b>Ctrl+V</b>.' : 'Trình duyệt chặn sao chép tự động.'), !ok || !!why); };
   if (!window.google?.accounts?.oauth2) return fallback(GOOGLE_CLIENT_ID.startsWith('__') ? '' : 'Chưa tải được đăng nhập Google, dùng cách dán thay thế.');
