@@ -303,6 +303,7 @@ button:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
       <button class="btn q-only" id="mk">Tạo báo giá (In / PDF)</button>
       <div class="row2 ct-only"><button class="btn" id="hdp" style="background:#0b2e8a">Hợp đồng PDF</button><button class="btn" id="hd" style="background:#0b2e8a">Hợp đồng Word</button></div>
       <button class="btn ghost q-only" id="sv">Lưu báo giá vào lịch sử</button>
+      <button class="btn ghost q-only" id="gs" title="Sao chép báo giá (giữ màu, định dạng) rồi mở Google Sheets mới để dán vào chỉnh sửa">Mở bằng Google Sheets</button>
       <div class="row2 q-only">
         <button class="btn ghost" id="cp">Sao chép bảng</button>
         <button class="btn ghost" id="rs">Làm mới form</button>
@@ -1581,6 +1582,50 @@ $('cp').addEventListener('click', async () => {
   m.totals.forEach(o => lines.push(['', 'TỔNG THANH TOÁN' + (o.label ? ' – ' + o.label : ''), '', '', '', '', Math.round(o.total)].join('\t')));
   try { await navigator.clipboard.writeText(lines.join('\n')); msg('Đã sao chép bảng – dán vào Google Sheet bằng Ctrl+V.'); }
   catch (e) { msg('Trình duyệt chặn sao chép tự động.', true); }
+});
+/* Mở bằng Google Sheets: chép báo giá dạng bảng có định dạng (màu nền, in đậm, viền) vào clipboard rồi mở sheets.new để dán (Ctrl+V) và sửa tiếp */
+function sheetHtml(){
+  const m = tmodel(), Lb = m.lbl, e = x => esc(String(x ?? '')).replace(/\n/g, '<br>'), clean = x => String(x ?? '').replace(/\*\*|~~|\^\^/g, '');
+  const B = 'border:1px solid #9aa7b8;', F = 'font-family:Times New Roman;font-size:11pt;vertical-align:middle;';
+  const td = (v, st = '', span = 1) => `<td${span > 1 ? ` colspan="${span}"` : ''} style="${F}${B}${st}">${v}</td>`;
+  const num = (v, st = '') => { if (v === '' || v == null || isNaN(+v)) return td(e(v), 'text-align:right;' + st);
+    const n = Math.round(+v); // data-sheets-*: Google Sheets nhận là số, định dạng #,##0
+    return `<td data-sheets-value='{"1":3,"3":${n}}' data-sheets-numberformat='{"1":2,"2":"#,##0","3":1}' style="${F}${B}text-align:right;${st}">${fmt(n)}</td>`; };
+  const rows = [];
+  rows.push(`<tr>${td('<b>' + e(Lb.title) + '</b>', 'text-align:center;font-size:16pt;color:#0b2e8a;border:none;', 8)}</tr>`);
+  rows.push(`<tr>${td(e(Lb.subtitle), 'text-align:center;color:#0b2e8a;font-weight:bold;border:none;', 8)}</tr>`);
+  if (m.deadline) rows.push(`<tr>${td(e(Lb.deadline) + ' ' + e(m.deadline), 'text-align:center;color:#c00000;font-style:italic;font-weight:bold;border:none;', 8)}</tr>`);
+  rows.push(`<tr>${td(e(Lb.nameI) + ' <b>' + e(m.company) + '</b>', 'border:none;', 5)}${td(e(Lb.mstI) + ' <b>' + e(m.mst) + '</b>', 'border:none;', 3)}</tr>`);
+  rows.push(`<tr>${td(e(Lb.addrI) + ' ' + e(m.addr), 'border:none;', 8)}</tr>`);
+  const H = 'background:#1f5fbf;color:#ffffff;font-weight:bold;text-align:center;';
+  rows.push(`<tr>${[Lb.hSTT, Lb.hPkg, Lb.hUnit, Lb.hQty, Lb.hPrice, Lb.hDisc, Lb.hNet, Lb.hAvg].map(h => td(e(h), H)).join('')}</tr>`);
+  m.groups.forEach((g, gi) => {
+    rows.push(`<tr>${td(String(gi + 1), 'background:#dbe7fb;font-weight:bold;text-align:center;')}${td(e(g.title), 'background:#dbe7fb;font-weight:bold;color:#0b2e8a;', 7)}</tr>`);
+    g.rows.forEach(r => {
+      if (r.feat) { const lines = [clean(r.name), ...(r.blue || []).map(clean), ...(r.sub || []).map(clean), ...(r.subT || []).map(clean)];
+        rows.push(`<tr>${td('')}${td(lines.map(e).join('<br>'), 'background:#f3f7fe;white-space:normal;', 7)}</tr>`); return; }
+      const name = '<b>' + e(clean(r.name)) + '</b>' + (r.sub || []).map(x => '<br><i>' + e(clean(x)) + '</i>').join('');
+      rows.push(`<tr>${td('')}${td(name, 'white-space:normal;')}${td(e(r.unit), 'text-align:center;')}${num(r.qty, 'text-align:center;')}${num(r.price)}${td(e(r.disc), 'text-align:right;color:#c00000;font-weight:bold;')}${num(r.net, 'font-weight:bold;')}${num(r.avg == null ? '' : r.avg)}</tr>`);
+    });
+  });
+  (m.multi ? m.allTotals : m.totals).forEach(o => { if (o.blank) return;
+    rows.push(`<tr>${td('')}${td('<b>' + e(Lb.total) + (o.label ? ' – ' + e(o.label) : '') + '</b>', 'background:#fff2cc;', 5)}${num(o.total, 'background:#fff2cc;font-weight:bold;color:#c00000;')}${td('', 'background:#fff2cc;')}</tr>`);
+    if (!m.multi && o.extra) rows.splice(rows.length - 1, 0, `<tr>${td('')}${td(e(Lb.extra), '', 5)}${num(-o.extra, 'color:#c00000;')}${td('')}</tr>`);
+  });
+  if (!m.multi && m.words) rows.push(`<tr>${td(e(Lb.words) + ': <i>' + e(m.words) + '</i>', 'border:none;', 8)}</tr>`);
+  const cols = [45, 420, 70, 45, 110, 120, 120, 110].map(w => `<col width="${w}">`).join('');
+  return `<table style="border-collapse:collapse">${cols}${rows.join('')}</table>`;
+}
+$('gs').addEventListener('click', () => {
+  const v = validate(model()); if (v) return msg(v, true);
+  const html = sheetHtml(), tmp = document.createElement('div'); tmp.innerHTML = html;
+  const tsv = [...tmp.querySelectorAll('tr')].map(tr => [...tr.cells].map(c => c.innerText.replace(/\s*\n\s*/g, ' ').trim()).join('\t')).join('\n');
+  let ok = false;
+  const onCopy = ev => { ev.clipboardData.setData('text/html', '<meta charset="utf-8">' + html); ev.clipboardData.setData('text/plain', tsv); ev.preventDefault(); ok = true; };
+  document.addEventListener('copy', onCopy); try { document.execCommand('copy'); } catch (err) {} document.removeEventListener('copy', onCopy);
+  if (!ok) return msg('Trình duyệt chặn sao chép tự động – dùng nút "Sao chép bảng" rồi mở Google Sheets.', true);
+  window.open('https://sheets.new', '_blank');
+  msg('Đã sao chép báo giá và mở Google Sheets mới. Trong trang Sheets vừa mở, bấm vào ô A1 rồi nhấn <b>Ctrl+V</b> để dán và chỉnh sửa tiếp.');
 });
 $('rs').addEventListener('click', () => { const keep = S.seller; S = defaults(); S.seller = keep; renderForm(); refresh(); msg('Đã làm mới form (giữ tên người bán).'); });
 
