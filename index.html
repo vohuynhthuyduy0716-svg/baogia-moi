@@ -1584,36 +1584,54 @@ $('cp').addEventListener('click', async () => {
   catch (e) { msg('Trình duyệt chặn sao chép tự động.', true); }
 });
 /* Mở bằng Google Sheets: chép báo giá dạng bảng có định dạng (màu nền, in đậm, viền) vào clipboard rồi mở sheets.new để dán (Ctrl+V) và sửa tiếp */
-function sheetHtml(){
-  const m = tmodel(), Lb = m.lbl, e = x => esc(String(x ?? '')).replace(/\n/g, '<br>'), clean = x => String(x ?? '').replace(/\*\*|~~|\^\^/g, '');
-  const B = 'border:1px solid #9aa7b8;', F = 'font-family:Times New Roman;font-size:11pt;vertical-align:middle;';
-  const td = (v, st = '', span = 1) => `<td${span > 1 ? ` colspan="${span}"` : ''} style="${F}${B}${st}">${v}</td>`;
-  const num = (v, st = '') => { if (v === '' || v == null || isNaN(+v)) return td(e(v), 'text-align:right;' + st);
-    const n = Math.round(+v); // data-sheets-*: Google Sheets nhận là số, định dạng #,##0
-    return `<td data-sheets-value='{"1":3,"3":${n}}' data-sheets-numberformat='{"1":2,"2":"#,##0","3":1}' style="${F}${B}text-align:right;${st}">${fmt(n)}</td>`; };
-  const rows = [];
-  rows.push(`<tr>${td('<b>' + e(Lb.title) + '</b>', 'text-align:center;font-size:16pt;color:#0b2e8a;border:none;', 8)}</tr>`);
-  rows.push(`<tr>${td(e(Lb.subtitle), 'text-align:center;color:#0b2e8a;font-weight:bold;border:none;', 8)}</tr>`);
-  if (m.deadline) rows.push(`<tr>${td(e(Lb.deadline) + ' ' + e(m.deadline), 'text-align:center;color:#c00000;font-style:italic;font-weight:bold;border:none;', 8)}</tr>`);
-  rows.push(`<tr>${td(e(Lb.nameI) + ' <b>' + e(m.company) + '</b>', 'border:none;', 5)}${td(e(Lb.mstI) + ' <b>' + e(m.mst) + '</b>', 'border:none;', 3)}</tr>`);
-  rows.push(`<tr>${td(e(Lb.addrI) + ' ' + e(m.addr), 'border:none;', 8)}</tr>`);
-  const H = 'background:#1f5fbf;color:#ffffff;font-weight:bold;text-align:center;';
-  rows.push(`<tr>${[Lb.hSTT, Lb.hPkg, Lb.hUnit, Lb.hQty, Lb.hPrice, Lb.hDisc, Lb.hNet, Lb.hAvg].map(h => td(e(h), H)).join('')}</tr>`);
-  m.groups.forEach((g, gi) => {
-    rows.push(`<tr>${td(String(gi + 1), 'background:#dbe7fb;font-weight:bold;text-align:center;')}${td(e(g.title), 'background:#dbe7fb;font-weight:bold;color:#0b2e8a;', 7)}</tr>`);
-    g.rows.forEach(r => {
-      if (r.feat) { const lines = [clean(r.name), ...(r.blue || []).map(clean), ...(r.sub || []).map(clean), ...(r.subT || []).map(clean)];
-        rows.push(`<tr>${td('')}${td(lines.map(e).join('<br>'), 'background:#f3f7fe;white-space:normal;', 7)}</tr>`); return; }
-      const name = '<b>' + e(clean(r.name)) + '</b>' + (r.sub || []).map(x => '<br><i>' + e(clean(x)) + '</i>').join('');
-      rows.push(`<tr>${td('')}${td(name, 'white-space:normal;')}${td(e(r.unit), 'text-align:center;')}${num(r.qty, 'text-align:center;')}${num(r.price)}${td(e(r.disc), 'text-align:right;color:#c00000;font-weight:bold;')}${num(r.net, 'font-weight:bold;')}${num(r.avg == null ? '' : r.avg)}</tr>`);
-    });
-  });
-  (m.multi ? m.allTotals : m.totals).forEach(o => { if (o.blank) return;
-    rows.push(`<tr>${td('')}${td('<b>' + e(Lb.total) + (o.label ? ' – ' + e(o.label) : '') + '</b>', 'background:#fff2cc;', 5)}${num(o.total, 'background:#fff2cc;font-weight:bold;color:#c00000;')}${td('', 'background:#fff2cc;')}</tr>`);
-    if (!m.multi && o.extra) rows.splice(rows.length - 1, 0, `<tr>${td('')}${td(e(Lb.extra), '', 5)}${num(-o.extra, 'color:#c00000;')}${td('')}</tr>`);
-  });
-  if (!m.multi && m.words) rows.push(`<tr>${td(e(Lb.words) + ': <i>' + e(m.words) + '</i>', 'border:none;', 8)}</tr>`);
-  const cols = [45, 420, 70, 45, 110, 120, 120, 110].map(w => `<col width="${w}">`).join('');
+function sheetHtml(){ // chép đúng bản báo giá đang hiển thị (#paper) thành bảng 8 cột để dán vào Google Sheets
+  renderPaper();
+  const P = $('paper'), F = 'font-family:Times New Roman;font-size:11pt;vertical-align:middle;white-space:normal;', B = 'border:1px solid #333333;';
+  const hex = c => { const m = c.match(/\d+(\.\d+)?/g); if (!m || (m[3] !== undefined && +m[3] === 0)) return ''; return '#' + m.slice(0, 3).map(x => (+x).toString(16).padStart(2, '0')).join(''); };
+  const runSt = (cs, base) => { let st = '';
+    const b = +cs.fontWeight >= 600, it = cs.fontStyle === 'italic', col = hex(cs.color);
+    if (b !== base.b) st += 'font-weight:' + (b ? 'bold' : 'normal') + ';';
+    if (it !== base.i) st += 'font-style:' + (it ? 'italic' : 'normal') + ';';
+    if (col && col !== base.c) st += 'color:' + col + ';';
+    return st; };
+  const inl = (el, base) => { let out = '';
+    for (const n of el.childNodes) {
+      if (n.nodeType === 3) { const cs = getComputedStyle(n.parentElement), pre = /pre/.test(cs.whiteSpace);
+        let t = pre ? n.textContent.replace(/[ \t]+/g, ' ') : n.textContent.replace(/\s+/g, ' ');
+        if (!t.trim()) { if (out && !/<br>$/.test(out) && t) out += ' '; continue; }
+        let h = esc(t); if (pre) h = h.replace(/^\n+|\n+$/g, '').replace(/\n/g, '<br>');
+        const st = runSt(cs, base); out += st ? `<span style="${st}">${h}</span>` : h; continue; }
+      if (n.nodeType !== 1) continue;
+      if (n.tagName === 'BR') { out += '<br>'; continue; }
+      const cs = getComputedStyle(n); if (n.tagName === 'IMG' || cs.display === 'none') continue;
+      const blk = /block|list-item|flex|grid|table/.test(cs.display);
+      if (blk && out && !/<br>$/.test(out)) out += '<br>';
+      if (cs.display === 'list-item' && cs.listStyleType !== 'none') out += '• ';
+      out += inl(n, base);
+      if (blk && !/<br>$/.test(out)) out += '<br>'; }
+    return out; };
+  const trimBr = h => h.replace(/^(\s|<br>)+|(\s|<br>)+$/g, '');
+  const cell = (el, span, extra = '', border = false) => { const cs = getComputedStyle(el), bg = hex(cs.backgroundColor);
+    const base = { b: +cs.fontWeight >= 600, i: cs.fontStyle === 'italic', c: hex(cs.color) };
+    const st = F + (border ? B : '') + `text-align:${cs.textAlign === 'start' ? 'left' : cs.textAlign};` + (base.b ? 'font-weight:bold;' : '') + (base.i ? 'font-style:italic;' : '') + (base.c ? `color:${base.c};` : '') + (bg ? `background-color:${bg};` : '') + extra;
+    const html = trimBr(inl(el, base)), txt = el.innerText.trim();
+    const num = el.classList.contains('n') && /^-?\d{1,3}(\.\d{3})*$/.test(txt);
+    const v = num ? ` data-sheets-value='{"1":3,"3":${+txt.replace(/\./g, '')}}' data-sheets-numberformat='{"1":2,"2":"#,##0","3":1}'` : '';
+    return `<td${span > 1 ? ` colspan="${span}"` : ''}${v} style="${st}">${html}</td>`; };
+  const rows = [], line = (el, extra = '') => rows.push(`<tr>${cell(el, 8, extra)}</tr>`), blank = () => rows.push('<tr><td colspan="8"></td></tr>');
+  const walk = el => { const cs = getComputedStyle(el); if (cs.display === 'none') return;
+    if (el.classList.contains('lhead')) { el.querySelectorAll('.lttl > *').forEach(x => line(x, x.tagName === 'H3' ? 'font-size:18pt;' : '')); return; }
+    if (el.tagName === 'TABLE' && el.classList.contains('info')) { [...el.rows].forEach(tr => { const c = [...tr.cells];
+        if (c.length >= 4) rows.push(`<tr><td colspan="5" style="${F}">${esc(c[0].innerText.trim())} <b>${esc(c[1].innerText.trim())}</b></td><td colspan="3" style="${F}">${esc(c[2].innerText.trim())} <b>${esc(c[3].innerText.trim())}</b></td></tr>`);
+        else rows.push(`<tr><td colspan="8" style="${F}">${c.map(x => esc(x.innerText.trim())).join(' ')}</td></tr>`); }); return; }
+    if (el.querySelector && el.querySelector('table.grid')) { el.querySelectorAll('table.grid tr').forEach(tr => rows.push('<tr>' + [...tr.cells].map(c => cell(c, c.colSpan || 1, '', true)).join('') + '</tr>')); return; }
+    if (el.tagName === 'UL' || el.tagName === 'OL') { [...el.children].forEach(li => { const lc = getComputedStyle(li);
+        rows.push(`<tr>${cell(li, 8, 'padding-left:14px;').replace(/(style="[^"]*">)/, '$1' + (lc.listStyleType !== 'none' ? '• ' : ''))}</tr>`); }); return; }
+    if (el.classList.contains('sign')) { blank(); rows.push('<tr>' + [...el.children].map(d => cell(d, 4, 'text-align:center;vertical-align:top;')).join('') + '</tr>'); return; }
+    if (el.classList.contains('sec')) blank();
+    line(el); };
+  [...P.children].forEach(walk);
+  const cols = [45, 430, 60, 45, 115, 120, 125, 115].map(w => `<col width="${w}">`).join('');
   return `<table style="border-collapse:collapse">${cols}${rows.join('')}</table>`;
 }
 /* ===== Mở bằng Google Sheets: tạo thẳng file Sheets trong Drive của người bấm (quyền drive.file) ===== */
@@ -1637,7 +1655,7 @@ async function makeSheet(html, name){ // tạo Google Sheets bằng Sheets API r
   await api(`https://sheets.googleapis.com/v4/spreadsheets/${ss.spreadsheetId}:batchUpdate`, { requests: [
     { pasteData: { coordinate: { sheetId: sid, rowIndex: 0, columnIndex: 0 }, data: html, html: true, type: 'PASTE_NORMAL' } },
     ...W.map((px, k) => ({ updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: k, endIndex: k + 1 }, properties: { pixelSize: px }, fields: 'pixelSize' } })),
-    { repeatCell: { range: { sheetId: sid, startColumnIndex: 1, endColumnIndex: 2, startRowIndex: 5 }, cell: { userEnteredFormat: { wrapStrategy: 'WRAP' } }, fields: 'userEnteredFormat.wrapStrategy' } }
+    { repeatCell: { range: { sheetId: sid, startColumnIndex: 0, endColumnIndex: 8 }, cell: { userEnteredFormat: { wrapStrategy: 'WRAP' } }, fields: 'userEnteredFormat.wrapStrategy' } }
   ] });
   return { id: ss.spreadsheetId, webViewLink: ss.spreadsheetUrl };
 }
