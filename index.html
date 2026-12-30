@@ -303,7 +303,7 @@ button:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
       <button class="btn q-only" id="mk">Tạo báo giá (In / PDF)</button>
       <div class="row2 ct-only"><button class="btn" id="hdp" style="background:#0b2e8a">Hợp đồng PDF</button><button class="btn" id="hd" style="background:#0b2e8a">Hợp đồng Word</button></div>
       <button class="btn ghost q-only" id="sv">Lưu báo giá vào lịch sử</button>
-      <button class="btn ghost q-only" id="gs" title="Sao chép báo giá (giữ màu, định dạng) rồi mở Google Sheets mới để dán vào chỉnh sửa">Mở bằng Google Sheets</button>
+      <button class="btn ghost q-only" id="gs" title="Tạo file Google Sheets báo giá (giữ màu, định dạng) trong Google Drive của bạn để chỉnh sửa tiếp">Mở bằng Google Sheets</button>
       <div class="row2 q-only">
         <button class="btn ghost" id="cp">Sao chép bảng</button>
         <button class="btn ghost" id="rs">Làm mới form</button>
@@ -1616,16 +1616,52 @@ function sheetHtml(){
   const cols = [45, 420, 70, 45, 110, 120, 120, 110].map(w => `<col width="${w}">`).join('');
   return `<table style="border-collapse:collapse">${cols}${rows.join('')}</table>`;
 }
-$('gs').addEventListener('click', () => {
-  const v = validate(model()); if (v) return msg(v, true);
-  const html = sheetHtml(), tmp = document.createElement('div'); tmp.innerHTML = html;
+/* ===== Mở bằng Google Sheets: tạo thẳng file Sheets trong Drive của người bấm (quyền drive.file) ===== */
+const GOOGLE_CLIENT_ID = '785359538021-35jbolsl2vve50vt39t9nlu8tj9f47hd.apps.googleusercontent.com';
+let gTok = null, gTokExp = 0, gClient = null;
+(function loadGis(){ if (!GOOGLE_CLIENT_ID || GOOGLE_CLIENT_ID.startsWith('__')) return;
+  const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true; sc.defer = true; document.head.appendChild(sc); })();
+function copyForSheets(html){ // cách dự phòng: sao chép rồi dán Ctrl+V
+  const tmp = document.createElement('div'); tmp.innerHTML = html;
   const tsv = [...tmp.querySelectorAll('tr')].map(tr => [...tr.cells].map(c => c.innerText.replace(/\s*\n\s*/g, ' ').trim()).join('\t')).join('\n');
   let ok = false;
   const onCopy = ev => { ev.clipboardData.setData('text/html', '<meta charset="utf-8">' + html); ev.clipboardData.setData('text/plain', tsv); ev.preventDefault(); ok = true; };
   document.addEventListener('copy', onCopy); try { document.execCommand('copy'); } catch (err) {} document.removeEventListener('copy', onCopy);
-  if (!ok) return msg('Trình duyệt chặn sao chép tự động – dùng nút "Sao chép bảng" rồi mở Google Sheets.', true);
-  window.open('https://sheets.new', '_blank');
-  msg('Đã sao chép báo giá và mở Google Sheets mới. Trong trang Sheets vừa mở, bấm vào ô A1 rồi nhấn <b>Ctrl+V</b> để dán và chỉnh sửa tiếp.');
+  return ok;
+}
+async function makeSheet(html, name){
+  const meta = { name, mimeType: 'application/vnd.google-apps.spreadsheet' };
+  const doc = '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>' + html + '</body></html>';
+  const bd = 'bg' + Date.now();
+  const body = `--${bd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${bd}\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n${doc}\r\n--${bd}--`;
+  const r = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + gTok, 'Content-Type': 'multipart/related; boundary=' + bd }, body });
+  if (!r.ok) { if (r.status === 401) gTok = null; throw new Error('Google Drive báo lỗi ' + r.status + ': ' + (await r.text()).slice(0, 200)); }
+  return r.json();
+}
+$('gs').addEventListener('click', () => {
+  const v = validate(model()); if (v) return msg(v, true);
+  const html = sheetHtml(), m = model();
+  const name = 'Báo giá - ' + (m.company || 'khách hàng') + ' - ' + new Date().toLocaleDateString('vi-VN');
+  const fallback = why => { const ok = copyForSheets(html); if (ok) window.open('https://sheets.new', '_blank');
+    msg((why ? why + '<br>' : '') + (ok ? 'Đã sao chép báo giá và mở Google Sheets mới: bấm vào ô A1 rồi nhấn <b>Ctrl+V</b>.' : 'Trình duyệt chặn sao chép tự động.'), !ok || !!why); };
+  if (!window.google?.accounts?.oauth2) return fallback(GOOGLE_CLIENT_ID.startsWith('__') ? '' : 'Chưa tải được đăng nhập Google, dùng cách dán thay thế.');
+  const hasTok = gTok && Date.now() < gTokExp;
+  const win = hasTok ? window.open('', '_blank') : null; // đã có quyền: mở tab ngay khi bấm để không bị chặn popup
+  if (win) win.document.write('<p style="font:16px Arial;padding:30px">Đang tạo Google Sheets báo giá…</p>');
+  const go = async () => {
+    msg('Đang tạo Google Sheets…');
+    try { const f = await makeSheet(html, name);
+      const w2 = (win && !win.closed) ? (win.location = f.webViewLink, win) : window.open(f.webViewLink, '_blank');
+      msg(`Đã tạo Google Sheets "<b>${esc(name)}</b>" trong Google Drive của bạn. <a href="${f.webViewLink}" target="_blank"><b>${w2 ? 'Mở lại' : 'Bấm vào đây để mở'}</b></a>`);
+    } catch (err) { if (win && !win.closed) win.close(); msg('Không tạo được Google Sheets: ' + esc(err.message), true); }
+  };
+  if (hasTok) return go();
+  gClient = gClient || google.accounts.oauth2.initTokenClient({ client_id: GOOGLE_CLIENT_ID, scope: 'https://www.googleapis.com/auth/drive.file', callback: () => {} });
+  gClient.callback = resp => { if (resp.error || !resp.access_token) { if (win && !win.closed) win.close(); return msg('Chưa được Google cho phép (' + esc(resp.error || 'đã huỷ') + ').', true); }
+    gTok = resp.access_token; gTokExp = Date.now() + (resp.expires_in - 60) * 1000; go(); };
+  gClient.error_callback = er => { if (win && !win.closed) win.close(); msg('Cửa sổ đăng nhập Google bị đóng hoặc bị chặn (' + esc(er.type || '') + ').', true); };
+  gClient.requestAccessToken();
 });
 $('rs').addEventListener('click', () => { const keep = S.seller; S = defaults(); S.seller = keep; renderForm(); refresh(); msg('Đã làm mới form (giữ tên người bán).'); });
 
