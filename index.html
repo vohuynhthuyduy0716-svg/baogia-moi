@@ -1701,12 +1701,13 @@ function quoteSheetRequests(m, sid){
     let hh = opt.h || 0;
     if (LG) { const est = 6 + String(text).split('\n').reduce((a, x) => a + Math.max(1, Math.ceil(x.length / 100)) * 19, 0); if (est > hh) hh = est; }
     if (hh) sh.setRowHeight(r, hh); r++; return g; };
-  const money = '#,##0';
+  const money = '#,##0', autoRows = [];
   // Logo: ảnh lấy từ trang web (Sheets API không nhúng được ảnh base64)
   sh.setRowHeight(r, 56);
   const LG_URL = 'https://vohuynhthuyduy0716-svg.github.io/baogia-moi/';
-  sh.getRange(r, 2).setValue(`=IMAGE("${LG_URL}logo-misa.png",4,50,117)`).setHorizontalAlignment('left');
-  sh.getRange(r, 7, 1, 2).merge().setValue(`=IMAGE("${LG_URL}logo-amis.png",4,44,139)`).setHorizontalAlignment('right');
+  // file đặt vùng Việt Nam nên công thức dùng dấu ; ngăn đối số
+  sh.getRange(r, 2).setValue(`=IMAGE("${LG_URL}logo-misa.png";4;50;117)`).setHorizontalAlignment('left');
+  sh.getRange(r, 7, 1, 2).merge().setValue(`=IMAGE("${LG_URL}logo-amis.png";4;44;139)`).setHorizontalAlignment('right');
   r++;
   full(T('title', 'ĐƠN ĐẶT HÀNG'), { bold: true, size: 20, align: 'center', color: DARK, h: 34 });
   full(T('subtitle', 'PHẦN MỀM QUẢN TRỊ DOANH NGHIỆP HỢP NHẤT MISA AMIS'), { bold: true, size: 14, align: 'center', color: DARK });
@@ -1757,14 +1758,14 @@ function quoteSheetRequests(m, sid){
         marks.forEach(mk => { const st = RT.newTextStyle().setBold(!!mk[2]); if (mk[4]) st.setItalic(true); if (mk[3]) st.setForegroundColor(mk[3]); b.setTextStyle(mk[0], mk[1], st.build()); });
         sh.getRange(r, 2, 1, 7).merge().setRichTextValue(b.build()).setVerticalAlignment('top');
         sh.getRange(r, 1, 1, 8).setBackground('#cfe2f3');
-        sh.setRowHeight(r, 12 + plain.reduce((a, x) => a + Math.max(1, Math.ceil(x.length / 105)) * 17, 0));
+        sh.setRowHeight(r, 10 + plain.reduce((a, x) => a + Math.max(1, Math.ceil(x.length / 140)) * 16, 0)); // ô gộp B:H rộng ~990px
         r++; return; }
       const nm0 = clean(row.name), sub = (row.sub || []).map(clean);
       const desc = sub.length ? nm0 + '\n' + sub.join('\n') : nm0;
       sh.getRange(r, 1, 1, 8).setValues([['', desc, row.unit, row.qty, Math.round(row.price), row.disc, Math.round(row.net), row.avg ? Math.round(row.avg) : '']]);
       const rb = RT.newRichTextValue().setText(desc).setTextStyle(0, nm0.split('\n')[0].length, RT.newTextStyle().setBold(true).build());
       let p0 = nm0.length + 1;
-      sh.setRowHeight(r, Math.max(34, 8 + desc.split('\n').reduce((a, x) => a + Math.max(1, Math.ceil(x.length / (LG ? 52 : 58))) * 17, 0), 8 + String(row.disc || '').split('\n').reduce((a, x) => a + Math.max(1, Math.ceil(x.length / 14)) * 17, 0)));
+      autoRows.push(r); // dòng gói: để Google tự giãn chiều cao theo nội dung
       sub.forEach(ln => { // ưu đãi đặc biệt "+ Tặng n tháng / 1 năm chữ ký số": in đậm đỏ (giống script cũ)
         if (/^\+ Tặng (\d+ tháng|1 năm chữ ký số)/.test(ln)) rb.setTextStyle(p0, p0 + ln.length, RT.newTextStyle().setBold(true).setForegroundColor('#d4202a').build());
         p0 += ln.length + 1; });
@@ -1822,6 +1823,7 @@ function quoteSheetRequests(m, sid){
   sh.getRange(r, 5, 1, 4).merge().setValue(T('custSub', '(Ký, đóng dấu và ghi rõ họ tên)')).setFontStyle('italic').setHorizontalAlignment('center');
   r += 4;
   if (m.seller) sh.getRange(r, 1, 1, 3).merge().setValue(m.seller).setFontWeight('bold').setHorizontalAlignment('center');
+  autoRows.forEach(x => req.push({ autoResizeDimensions: { dimensions: { sheetId: sid, dimension: 'ROWS', startIndex: x - 1, endIndex: x } } }));
   req.push({ updateSheetProperties: { properties: { sheetId: sid, gridProperties: { hideGridlines: true, rowCount: r + 2, columnCount: 8 } }, fields: 'gridProperties(hideGridlines,rowCount,columnCount)' } });
   return req;
 }
