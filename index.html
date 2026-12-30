@@ -1629,15 +1629,17 @@ function copyForSheets(html){ // cách dự phòng: sao chép rồi dán Ctrl+V
   document.addEventListener('copy', onCopy); try { document.execCommand('copy'); } catch (err) {} document.removeEventListener('copy', onCopy);
   return ok;
 }
-async function makeSheet(html, name){
-  const meta = { name, mimeType: 'application/vnd.google-apps.spreadsheet' };
-  const doc = '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>' + html + '</body></html>';
-  const bd = 'bg' + Date.now();
-  const body = `--${bd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${bd}\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n${doc}\r\n--${bd}--`;
-  const r = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', {
-    method: 'POST', headers: { Authorization: 'Bearer ' + gTok, 'Content-Type': 'multipart/related; boundary=' + bd }, body });
-  if (!r.ok) { if (r.status === 401) gTok = null; throw new Error('Google Drive báo lỗi ' + r.status + ': ' + (await r.text()).slice(0, 200)); }
-  return r.json();
+async function makeSheet(html, name){ // tạo Google Sheets bằng Sheets API rồi dán bảng HTML (giữ màu, đậm, khung)
+  const api = async (url, body) => { const r = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + gTok, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) { if (r.status === 401) gTok = null; throw new Error('Google báo lỗi ' + r.status + ': ' + (await r.text()).slice(0, 200)); } return r.json(); };
+  const ss = await api('https://sheets.googleapis.com/v4/spreadsheets', { properties: { title: name, locale: 'vi_VN' }, sheets: [{ properties: { title: 'Báo giá', gridProperties: { columnCount: 8 } } }] });
+  const sid = ss.sheets[0].properties.sheetId, W = [45, 430, 60, 45, 115, 120, 125, 115];
+  await api(`https://sheets.googleapis.com/v4/spreadsheets/${ss.spreadsheetId}:batchUpdate`, { requests: [
+    { pasteData: { coordinate: { sheetId: sid, rowIndex: 0, columnIndex: 0 }, data: html, html: true, type: 'PASTE_NORMAL' } },
+    ...W.map((px, k) => ({ updateDimensionProperties: { range: { sheetId: sid, dimension: 'COLUMNS', startIndex: k, endIndex: k + 1 }, properties: { pixelSize: px }, fields: 'pixelSize' } })),
+    { repeatCell: { range: { sheetId: sid, startColumnIndex: 1, endColumnIndex: 2, startRowIndex: 5 }, cell: { userEnteredFormat: { wrapStrategy: 'WRAP' } }, fields: 'userEnteredFormat.wrapStrategy' } }
+  ] });
+  return { id: ss.spreadsheetId, webViewLink: ss.spreadsheetUrl };
 }
 $('gs').addEventListener('click', () => {
   const v = validate(model()); if (v) return msg(v, true);
