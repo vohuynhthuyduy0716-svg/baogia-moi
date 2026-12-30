@@ -117,9 +117,12 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid v
   .scroll{overflow:visible}
   .paper .grid tr{break-inside:avoid}
   @page{size:A4;margin:10mm}
-  /* in giống bản trên màn hình: giữ màu nền, dàn bảng ở khổ 880px rồi thu nhỏ vừa A4 (190mm ≈ 718px) */
+  /* in giống bản trên màn hình: giữ màu nền, thu nhỏ 81% và tự co theo khổ giấy/lề mà máy in chọn (không cắt mép phải) */
   .paper,.paper *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
-  .paper{width:880px!important;max-width:none!important;zoom:.81}
+  .paper{width:auto!important;max-width:none!important;min-width:0!important;zoom:.81;box-sizing:border-box}
+  .paper,.paper .grid{max-width:100%}
+  .paper .grid{width:100%!important;table-layout:auto}
+  html,body,.main,.wrap,.paperwrap{width:auto!important;min-width:0!important;overflow:visible!important}
   .paper .grid thead{display:table-header-group}
   body.print-ct > *:not(#ctPrint){display:none!important}
   body.print-ct #ctPrint{display:block!important;position:static!important;margin:0!important}
