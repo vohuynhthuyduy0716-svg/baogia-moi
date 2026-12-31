@@ -277,7 +277,7 @@ button:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
         <div><label class="f" for="ctDate">Ngày ký</label><input id="ctDate" data-k="ctDate" type="date"></div>
       </div>
       <div class="row2">
-        <div><label class="f" for="ctRep">Người đại diện khách hàng</label><input id="ctRep" data-k="ctRep" placeholder="VD: Nguyễn Văn A"></div>
+        <div><label class="f" for="ctRep">Người đại diện khách hàng</label><div style="display:flex;gap:6px"><select id="ctSal" data-k="ctSal" style="width:78px;flex:none" title="Xưng hô"><option value="Ông">Ông</option><option value="Bà">Bà</option></select><input id="ctRep" data-k="ctRep" placeholder="VD: Nguyễn Văn A" style="flex:1;min-width:0"></div></div>
         <div><label class="f" for="ctTitle">Chức vụ</label><input id="ctTitle" data-k="ctTitle" placeholder="Giám đốc"></div>
       </div>
       <div class="row2">
@@ -510,7 +510,7 @@ const inAppsScript = typeof google !== 'undefined' && google.script && google.sc
 
 function defaults(){
   const d = new Date(); d.setDate(d.getDate()+3);
-  const s = {company:'', mst:'', addr:'', deadline:d.toISOString().slice(0,10), seller:'', place:'TP Hồ Chí Minh', ctNo:'', ctDate:'', ctRep:'', ctTitle:'Giám đốc', ctPhone:'', ctEmail:'', ctFrom:'', ctTo:'', ctTerm:'', ctTermText:'', ctPlace:'Hà Nội', ctLang:'',
+  const s = {company:'', mst:'', addr:'', deadline:d.toISOString().slice(0,10), seller:'', place:'TP Hồ Chí Minh', ctNo:'', ctDate:'', ctRep:'', ctSal:'Ông', ctTitle:'Giám đốc', ctPhone:'', ctEmail:'', ctFrom:'', ctTo:'', ctTerm:'', ctTermText:'', ctPlace:'Hà Nội', ctLang:'',
     extraPct:'', extraAmt:'', note:'', giftMonths:'', acc:{on:true, plan:'std', terms:[5], addUsers:0, code:false}, promos:{pin:true,pout:true}, prods:{}};
   PRODUCTS.forEach(p => s.prods[p.id] = {on:false, i:0, q:1});
   return s;
@@ -1197,7 +1197,8 @@ function contractModel(){
   });
   const table = {items, gifts, gross: fmtC(G), disc: (D + extra) ? '-' + fmtC(D + extra) : '', hasDisc: (D + extra) > 0 || gifts.length > 0, total: fmtC(total)};
   const v = s => String(s || '').trim() || DOTS;
-  const rep = String(S.ctRep || '').trim(), title = String(S.ctTitle || '').trim();
+  const rep0 = String(S.ctRep || '').trim(), title = String(S.ctTitle || '').trim();
+  const sal = S.ctSal === 'Bà' ? 'Bà' : 'Ông', rep = rep0 ? sal + ' ' + rep0 : ''; // xưng hô Ông/Bà trước tên người đại diện
   return {company: m.company, multi: m.multi, groups, extra, table,
     fields: {SO_HD: v(S.ctNo), NGAY: d, THANG: mo, NAM: y, NOI_KY: v(S.ctPlace), TEN_KH: v(m.company), DIA_CHI: v(m.addr), DAI_DIEN: v(rep), CHUC_VU: v(title), MST: v(m.mst),
       DIEN_THOAI: v(S.ctPhone), EMAIL: v(S.ctEmail), TONG_TT: fmtC(G), TONG_UD: D ? fmtC(D) : '-', TONG_SAU: fmtC(N), UDK: fmtC(extra), UDK_AM: '-' + fmtC(extra),
@@ -1205,7 +1206,7 @@ function contractModel(){
       TU_NGAY: S.ctFrom ? vnDate(S.ctFrom) : ddmmyyyy(from), DEN_NGAY: S.ctTo ? vnDate(S.ctTo) : ddmmyyyy(to),
       THOI_HAN: S.ctTerm === 'pkg' ? 'căn cứ theo gói Khách hàng lựa chọn chi tiết ở mục 2.1' : String(S.ctTermText || '').trim(),
       THOI_HAN_EN: S.ctTerm === 'pkg' ? 'based on the package selected by the Customer as detailed in Clause 2.1' : String(S.ctTermText || '').trim(),
-      CHUC_VU_HOA: v(title).toUpperCase(), DAI_DIEN_HOA: v(rep).toUpperCase(),
+      CHUC_VU_HOA: v(title).toUpperCase(), DAI_DIEN_HOA: v(rep0).toUpperCase(), DAI_DIEN_EN: rep0 ? (sal === 'Bà' ? 'Ms. ' : 'Mr. ') + rep0 : DOTS,
       NGAY_EN: (+d) + ' ' + EN_MONTHS[+mo - 1] + ' ' + y, NOI_KY_EN: placeEn(S.ctPlace), BANG_CHU_EN: numEn(total) + ' Vietnam dong'}};
 }
 /* Điền dữ liệu vào word/document.xml: nhân bản dòng nhóm / dòng hàng mẫu, thay các ô {{...}} (giống bản Apps Script) */
@@ -1223,7 +1224,7 @@ function fillContractXml(xml, c){
   const ts = xml.lastIndexOf('<w:tbl>', gi), te = xml.indexOf('</w:tbl>', gi) + '</w:tbl>'.length;
   xml = xml.slice(0, ts) + itemTableXml(c.table, escX) + xml.slice(te);
   if (S.ctTerm === 'pkg' || S.ctTerm === 'text') xml = xml.split('Từ {{TU_NGAY}} đến {{DEN_NGAY}}').join('{{THOI_HAN}}').split('From {{TU_NGAY}} to {{DEN_NGAY}}').join('{{THOI_HAN_EN}}'); // thời hạn theo gói / tự gõ
-  return fill(xml, c.fields);
+  return fillFields(xml, c.fields);
 }
 /* bảng hàng hóa theo mẫu: viền đen, tiêu đề nền xám, Times New Roman */
 function itemTableXml(t, escX){
@@ -1244,6 +1245,7 @@ function itemTableXml(t, escX){
   return `<w:tbl><w:tblPr><w:tblW w:w="${W.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid>${W.map(w => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows.join('')}</w:tbl>`;
 }
 const fillFields = (xml, vals) => { const escX = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  xml = xml.split('Ông/Bà {{DAI_DIEN}}').join('{{DAI_DIEN}}').split('Mr/Mrs {{DAI_DIEN}}').join('{{DAI_DIEN_EN}}'); // mẫu có sẵn chữ Ông/Bà: dùng xưng hô đã chọn
   return Object.keys(vals).reduce((t, k) => t.split('{{' + k + '}}').join(escX(vals[k])), xml); };
 async function fillDocx(path, fn){
   const res = await fetch(path, {cache: 'no-cache'});
