@@ -387,7 +387,7 @@ const giftsFor = y => {
 const ACC_CODE_OPTS = [0, 15, 20, 25]; // mã giảm thêm (%) nhân viên chọn riêng cho từng gói năm, tính trên giá đã giảm theo năm
 const INV_SUB_FEE = 500000;    // phí thuê bao phát hành hóa đơn / năm (thay phí khởi tạo)
 const INV_YEAR_PCT = y => y >= 5 ? 30 : y >= 3 ? 15 : y >= 2 ? 10 : 0; // giảm phí thuê bao theo số năm
-const INV_PCT = num => num >= 10000 ? 30 : 0; // phát hành hóa đơn: gói từ 10.000 số giảm 30%
+const INV_PCT = num => num > 10000 ? 30 : 0; // phát hành hóa đơn: gói 10.000 số không giảm giá (chỉ tặng số); gói trên 10.000 số giảm 30%
 const MTT_GIFT_FROM = 100000;  // HĐ máy tính tiền: gói trên 100.000 số được tặng thêm số hóa đơn tùy chọn
 const INV_GIFT_MAX = 10000;    // mua 1 tặng 1 tối đa đến gói 10.000 số
 const XLHD_FEE = 500000;          // phí duy trì phần mềm xử lý hóa đơn / năm
@@ -719,7 +719,7 @@ function renderForm(){
       <button type="button" data-imode="fee" data-o="${ix}" class="${fee?'sel':''}">Có phí thuê bao</button><button type="button" data-imode="nofee" data-o="${ix}" class="${fee?'':'sel'}">Không phí thuê bao</button></div>`) +
       (fee ? `<label class="f" for="invYears_${ix}">Số năm thuê bao (${fmt(INV_SUB_FEE)}/năm)</label>
       <select id="invYears_${ix}" data-p="hddt" data-o="${ix}" data-f="years">${[1,2,3,4,5,6,7,8,9,10].map(n => `<option value="${n}" ${y==n?'selected':''}>${n} năm${INV_YEAR_PCT(n)?` – giảm ${INV_YEAR_PCT(n)}% phí thuê bao`:''}</option>`).join('')}</select>` : '') +
-      (INV_PCT(o.num) ? `<div class="pline">Gói từ 10.000 số: giảm ${INV_PCT(o.num)}% theo chính sách (tính trên giá gói)</div>` : '') +
+      (INV_PCT(o.num) ? `<div class="pline">Gói trên 10.000 số: giảm ${INV_PCT(o.num)}% theo chính sách (tính trên giá gói)</div>` : '') +
       (o.num > INV_GIFT_MAX ? `<label class="f" for="invGift_${ix}">Tặng thêm số hóa đơn (gói trên ${INV_GIFT_MAX.toLocaleString('vi-VN')} số – nhân viên tự nhập)</label><input id="invGift_${ix}" type="number" min="0" step="1" inputmode="numeric" placeholder="${withAcc ? INV_GIFT_MAX : 0}" value="${st.giftNum ?? ''}" data-p="hddt" data-o="${ix}" data-f="giftNum">` : ''); };
   const mttGiftIn = (st, ix) => `<label class="f" for="mttGift_${ix}">Tặng thêm số hóa đơn (gói trên ${MTT_GIFT_FROM.toLocaleString('vi-VN')} số – nhân viên tự nhập)</label><input id="mttGift_${ix}" type="number" min="0" step="1" inputmode="numeric" placeholder="0" value="${st.giftNum ?? ''}" data-p="hdmtt" data-o="${ix}" data-f="giftNum">`;
   const mttExtra = (p, st, ix) => { const o = p.options[ix] || p.options[0];
